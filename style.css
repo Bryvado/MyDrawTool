@@ -13,7 +13,7 @@ button{cursor:pointer}
 button:hover{background:var(--hover)}
 button.on{background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bg)}
 input[type=number]{width:64px}
-input[type=range]{width:96px}
+input[type=range]{width:60px}
 #elec{max-width:240px}
 #sum{padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;display:grid;grid-template-columns:1fr 1fr;gap:2px 12px}
 #sum b{font-variant-numeric:tabular-nums}

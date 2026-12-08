@@ -121,15 +121,22 @@ function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; b
 let marginT = 0;
 function refreshMargin(force) { if (S.view !== 'margin' || !S.ready) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now;
   map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('blk-fill', 'fill-color', matchExpr(CLEAR, marginColor)); }
+const ON = ['to-number', ['feature-state', 'on'], 0];
+// Three independent layers: block-group lean underneath, district fill over it, borders on top. Each has its own opacity.
 function setView(v) {
+  if (v !== 'margin') v = 'dist';
   S.view = v; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  if (!S.ready) return; const op = +$('op').value / 100, lean = v === 'lean', fn = v === 'margin' ? marginColor : color;
-  map.setPaintProperty('bg-fill', 'fill-color', lean ? LEAN : matchExpr(FAINT, fn));
-  map.setPaintProperty('bg-fill', 'fill-opacity', lean ? op : ['step', ['zoom'], op, BLKZ, ['case', ['boolean', ['feature-state', 'split'], false], 0, op]]);
-  map.setPaintProperty('blk-fill', 'fill-color', lean ? CLEAR : matchExpr(CLEAR, fn));
-  marginT = performance.now();
+  if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100, fn = v === 'margin' ? marginColor : color;
+  map.setPaintProperty('bg-lean', 'fill-opacity', lo);
+  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(lo > 0 ? CLEAR : FAINT, fn));
+  map.setPaintProperty('bg-fill', 'fill-opacity', ['step', ['zoom'], op, BLKZ, ['case', ['boolean', ['feature-state', 'split'], false], 0, op]]);
+  map.setPaintProperty('blk-fill', 'fill-color', matchExpr(CLEAR, fn));
   map.setPaintProperty('blk-fill', 'fill-opacity', op);
+  map.setPaintProperty('edge-on', 'line-opacity', ['match', ON, 1, bo, 0]);
+  map.setPaintProperty('edge-split', 'line-opacity', ['match', ON, 2, 0.55 * bo, 0]);
   map.setLayoutProperty('blk-line', 'visibility', $('unit').value === 'blk' ? 'visible' : 'none');
+  marginT = performance.now();
+  try { localStorage.setItem('txpainter.opacity', JSON.stringify([$('op').value, $('oplean').value, $('opline').value])); } catch (e) {}
 }
 
 // ---------- table ----------
@@ -170,9 +177,9 @@ function paintAt(pt) {
   const t0 = performance.now(), r = +$('brush').value, d = S.tool === 'erase' ? 0 : S.cur, only = $('onlyun').checked && S.tool !== 'erase', seen = new Set(), lv = level();
   if (lv === 'blk') {
     if (map.getZoom() < BLKZ) { msg('Zoom in to paint blocks.', 2500); return; }
-    for (const x of query(pt, r, 'blk-fill')) { const b = x.id - 1; if (seen.has(b)) continue; seen.add(b);
+    for (const x of query(pt, r, 'blk-hit')) { const b = x.id - 1; if (seen.has(b)) continue; seen.add(b);
       if (only) { const i = blkBG[b], v = S.ov.get(i); if (v ? v[b - bStart[i]] : S.asg[i]) continue; } setBlock(b, d); }
-  } else for (const x of query(pt, r, 'bg-fill')) { const i = x.id - 1;
+  } else for (const x of query(pt, r, 'bg-hit')) { const i = x.id - 1;
     if (lv === 'county') { const k = U.county[i]; if (seen.has(k)) continue; seen.add(k); for (const j of members[k]) { if (only && S.asg[j]) continue; setBG(j, d); } }
     else { if (seen.has(i)) continue; seen.add(i); if (only && S.asg[i]) continue; setBG(i, d); } }
   S.lastMs = performance.now() - t0; schedule(); refreshMargin(false);
@@ -180,9 +187,9 @@ function paintAt(pt) {
 let hoverT = 0;
 function hover(pt) {
   const now = performance.now(); if (now - hoverT < 60 || !S.ready) return; hoverT = now; const h = $('hover');
-  if (blocksUsable()) { const f = query(pt, 0, 'blk-fill'); if (f.length) { const b = f[0].id - 1, i = blkBG[b], v = S.ov.get(i), d = v ? v[b - bStart[i]] : S.asg[i], vt = bD[b] + bR[b];
+  if (blocksUsable()) { const f = query(pt, 0, 'blk-hit'); if (f.length) { const b = f[0].id - 1, i = blkBG[b], v = S.ov.get(i), d = v ? v[b - bStart[i]] : S.asg[i], vt = bD[b] + bR[b];
     h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · block ${U.ids[i]}${String(suffix[b]).padStart(3, '0')}<br>Population ${fmt(bpop[b])} · Dem ${vt > 0.05 ? (100 * bD[b] / vt).toFixed(1) + '%' : 'n/a'} · ${d ? 'District ' + d : 'Unassigned'}`; return; } }
-  const f = query(pt, 0, 'bg-fill'); if (!f.length) { h.textContent = 'Hover the map for details'; return; }
+  const f = query(pt, 0, 'bg-hit'); if (!f.length) { h.textContent = 'Hover the map for details'; return; }
   const i = f[0].id - 1, v = eD[i] + eR[i], a = S.asg[i];
   h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · ${U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`;
 }
@@ -233,7 +240,9 @@ function addLayers(base) {
   map.addSource('blk', { type: 'vector', url: 'pmtiles://' + (CFG.blockTiles || url('blocks.pmtiles')) });
   // Sit above the basemap's land, water and roads but under its labels: insert before the first label layer that follows the last non-label layer.
   let before; if (base) { const ls = map.getStyle().layers; let last = -1; ls.forEach((l, k) => { if (l.type !== 'symbol') last = k; }); before = ls[last + 1] && ls[last + 1].id; }
-  const ON = ['to-number', ['feature-state', 'on'], 0];
+  map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'blk-hit', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 0, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'blk-fill', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': matchExpr(CLEAR), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'blk-line', type: 'line', source: 'blk', 'source-layer': 'blk', minzoom: 13, layout: { visibility: 'none' }, paint: { 'line-color': C.thin2, 'line-width': 0.4 } }, before);
@@ -267,8 +276,8 @@ async function start() {
   map.on('mousedown', e => {
     if (!S.ready || S.space || S.tool === 'pan' || e.originalEvent.button !== 0) return;
     e.preventDefault();
-    if (S.tool === 'pick') { const f = query(e.point, 0, 'bg-fill'); if (f.length) { let d = disp[f[0].id - 1];
-        if (blocksUsable()) { const g = query(e.point, 0, 'blk-fill'); if (g.length) { const b = g[0].id - 1, i = blkBG[b], v = S.ov.get(i); d = v ? v[b - bStart[i]] : S.asg[i]; } }
+    if (S.tool === 'pick') { const f = query(e.point, 0, 'bg-hit'); if (f.length) { let d = disp[f[0].id - 1];
+        if (blocksUsable()) { const g = query(e.point, 0, 'blk-hit'); if (g.length) { const b = g[0].id - 1, i = blkBG[b], v = S.ov.get(i); d = v ? v[b - bStart[i]] : S.asg[i]; } }
         if (d && d !== SPLIT) select(d); } return; }
     S.painting = true; S.stroke = []; paintAt(e.point);
   });
@@ -279,7 +288,8 @@ async function start() {
 // ---------- controls ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); if (map) map.getCanvas().style.cursor = S.tool === 'pan' ? '' : 'crosshair'; });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
-$('op').oninput = () => setView(S.view);
+try { const o = JSON.parse(localStorage.getItem('txpainter.opacity') || 'null'); if (o) { $('op').value = o[0]; $('oplean').value = o[1]; $('opline').value = o[2]; } } catch (e) {}
+for (const id of ['op', 'oplean', 'opline']) $(id).oninput = () => setView(S.view);
 $('unit').onchange = () => { setView(S.view); if (level() === 'blk' && map && map.getZoom() < BLKZ) msg('Blocks appear from zoom 12. Zoom in to paint them.', 4000); };
 $('tb').onclick = e => { const r = e.target.closest('tr'); if (r) select(+r.dataset.d); };
 $('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); schedule(); refreshMargin(true); autosave(); };

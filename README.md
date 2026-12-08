@@ -19,11 +19,15 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 
 ## Views
 
-- **District colours**: each district in its own colour.
-- **District margin**: each district shaded by its own Democratic share, updating as you paint.
-- **Block group lean**: each block group shaded by its Democratic share, with district borders on top.
+Three layers are drawn, each with its own opacity slider:
 
-The Dark mode button switches the interface and the basemap, and the choice is remembered.
+- **Lean**: every block group shaded by its Democratic share. Off by default.
+- **Districts**: the district fill, either each district in its own colour or each shaded by its own
+  Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
+- **Borders**: district outlines.
+
+Raise Lean and lower Districts to see the partisan map through the plan.
+The Dark mode button switches the interface and the basemap. Opacities and theme are remembered.
 
 ## Where the data comes from
 

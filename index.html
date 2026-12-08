@@ -34,11 +34,14 @@
         <label><input id="onlyun" type="checkbox"> Only unassigned</label>
       </div>
       <div class="row">
-        <label>Show</label>
-        <button data-view="dist" class="on" title="Each district in its own colour">District colours</button>
-        <button data-view="margin" title="Each district shaded by its Democratic share">District margin</button>
-        <button data-view="lean" title="Each block group shaded by its Democratic share">Block group lean</button>
-        <label for="op">Opacity</label><input id="op" type="range" min="10" max="100" value="60">
+        <label>Districts as</label>
+        <button data-view="dist" class="on" title="Each district in its own colour">Colours</button>
+        <button data-view="margin" title="Each district shaded by its Democratic share">Margin</button>
+      </div>
+      <div class="row">
+        <label for="op" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="60">
+        <label for="oplean" title="Opacity of the block-group partisan shading underneath">Lean</label><input id="oplean" type="range" min="0" max="100" value="0">
+        <label for="opline" title="Opacity of district borders">Borders</label><input id="opline" type="range" min="0" max="100" value="100">
       </div>
       <div class="row">
         <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
