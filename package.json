@@ -1,0 +1,18 @@
+{
+  "name": "texas-district-painter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tiles": "node --max-old-space-size=6000 build/tiles.mjs && python3 build/pack.py",
+    "serve": "http-server -c-1 -p 8080 ."
+  },
+  "devDependencies": {
+    "geojson-vt": "^4.0.2",
+    "vt-pbf": "^3.1.3",
+    "http-server": "^14.1.1"
+  },
+  "dependencies": {
+    "maplibre-gl": "^4.7.1",
+    "pmtiles": "^3.2.0"
+  }
+}

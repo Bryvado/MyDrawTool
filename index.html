@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Texas district painter</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="map"><div id="msg"></div><div id="hover">Loading</div></div>
+  <div id="side">
+    <div id="ctl">
+      <div class="row">
+        <label for="nd">Districts</label><input id="nd" type="number" min="1" max="200" value="31">
+        <label for="basis">Population</label><select id="basis"></select>
+        <label for="tol">Limit ±%</label><input id="tol" type="number" min="0" max="20" step="0.5" value="2.5">
+      </div>
+      <div class="row">
+        <label for="elec">Election</label><select id="elec"></select>
+      </div>
+      <div class="row" id="tools">
+        <button data-tool="paint" class="on">Paint</button>
+        <button data-tool="erase">Erase</button>
+        <button data-tool="pick">Pick</button>
+        <button data-tool="pan">Pan</button>
+        <button id="undo">Undo</button>
+      </div>
+      <div class="row">
+        <label for="unit">Paint level</label>
+        <select id="unit"><option value="bg">Block group</option><option value="county">County</option></select>
+        <label for="brush">Size</label><input id="brush" type="range" min="0" max="60" value="8">
+        <label><input id="onlyun" type="checkbox"> Only unassigned</label>
+      </div>
+      <div class="row">
+        <label>Show</label>
+        <button data-view="dist" class="on">Districts</button>
+        <button data-view="lean">Partisan lean</button>
+        <label for="op">Opacity</label><input id="op" type="range" min="10" max="100" value="60">
+      </div>
+      <div class="row">
+        <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
+        <button id="exp">Export block file</button>
+        <button id="clr">Clear all</button>
+      </div>
+      <div class="row">
+        <input id="pname" type="text" placeholder="Plan name" size="14">
+        <button id="psave">Save</button>
+        <select id="pload"><option value="">Load plan</option></select>
+        <button id="pdel">Delete</button>
+      </div>
+      <div id="help">Drag to paint. Hold Space to pan. Up and Down change district. [ and ] resize the brush.</div>
+    </div>
+    <div id="sum"></div>
+    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
+</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
