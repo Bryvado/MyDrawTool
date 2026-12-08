@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "tiles": "node --max-old-space-size=6000 build/tiles.mjs && python3 build/pack.py",
+    "tiles": "node --max-old-space-size=6000 build/tiles.mjs && python3 build/pack.py tiles texas && python3 build/pack.py blk blocks",
     "serve": "http-server -c-1 -p 8080 ."
   },
   "devDependencies": {

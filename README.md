@@ -24,7 +24,10 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 | File | Contents |
 |---|---|
 | `texas.pmtiles` | Vector tiles, zoom 4 to 12: block groups, their shared borders, counties, county label points |
-| `columns.bin` | One Int32 column per block group for each population and election field |
+| `blocks.pmtiles` | Vector tiles at zoom 12: all 668,757 census blocks |
+| `columns.bin` | One Float32 column per block group for each population and election field |
+| `blk_columns.bin` | The same columns per block |
+| `bg_start.bin`, `blk_suffix.bin` | Which blocks belong to each block group, and their block numbers |
 | `edges.bin` | Pairs of block-group indexes, one pair per shared border |
 | `units.json` | Block-group ids, county lookup, column names, and each block group's census blocks |
 
@@ -44,23 +47,32 @@ origin, send CORS headers.
 
 ```
 python build/prep.py BG_ZIP BLOCK_POP_CSV ACS_B01003_DAT POP2025_CSV NAME=election.csv [NAME=election.csv ...]
+python build/columns.py BLOCK_POP_CSV ACS_B01003_DAT POP2025_CSV NAME=election.csv [NAME=election.csv ...]
+python build/blocks.py TABBLOCK_ZIP
 npm run tiles
 ```
 
 - `BG_ZIP`: Census TIGER/Line 2020 block groups for Texas (`tl_2020_48_bg.zip`).
+- `TABBLOCK_ZIP`: Census TIGER/Line 2020 blocks for Texas (`tl_2020_48_tabblock20.zip`).
 - `BLOCK_POP_CSV`: `GEOID20,pop` for every 2020 block (P.L. 94-171).
 - `ACS_B01003_DAT`: the ACS 5-year table B01003 summary file (`acsdt5y2024-b01003.dat`).
 - `POP2025_CSV`: `GEOID20,Pop2025` for every block.
 - Each election file is block level with columns `GEOID20,D,R,Tot`, the same layout DRA takes as a custom dataset.
   Every election you pass becomes a choice in the Election menu. Label it in `config.js`.
 
-`prep.py` needs geopandas and shapely 2.1 or later. `pack.py` needs the `pmtiles` Python package.
+`prep.py` needs geopandas and shapely 2.1 or later. `blocks.py` also needs `mapbox-vector-tile` and about 4 GB of memory. `pack.py` needs the `pmtiles` Python package.
+
+## Blocks
+
+Block groups are the working unit. A block group that lies wholly in one district stores one number.
+One that is divided stores a district for each of its blocks, and only those blocks are drawn from the block tiles.
+Choose the Block paint level and zoom to 12 or closer to paint single blocks. Imports and exports are exact at block level.
 
 ## Limits
 
-- The smallest unit is the block group (18,638 statewide). A DRA plan imported here is snapped so each block
-  group goes to the district holding most of its blocks. Corridors narrower than a block group disappear,
-  and the Pcs column will show the districts that fall into separate pieces.
+- Borders inside a divided block group are shown by colour. The dashed line around it marks it as divided.
+- The piece count treats a divided block group as part of every district it holds, so a district joined only
+  through a thin run of blocks is counted as joined. DRA remains the check for strict contiguity.
 - Contiguity is judged on shared land borders. Block groups that touch only across water count as apart.
 - The 2025 population is an estimate: ACS 2020-24 block-group totals scaled to the Census Bureau's
   July 2025 county estimates, spread to blocks by their 2020 shares.
