@@ -35,14 +35,16 @@
       </div>
       <div class="row">
         <label>Show</label>
-        <button data-view="dist" class="on">Districts</button>
-        <button data-view="lean">Partisan lean</button>
+        <button data-view="dist" class="on" title="Each district in its own colour">District colours</button>
+        <button data-view="margin" title="Each district shaded by its Democratic share">District margin</button>
+        <button data-view="lean" title="Each block group shaded by its Democratic share">Block group lean</button>
         <label for="op">Opacity</label><input id="op" type="range" min="10" max="100" value="60">
       </div>
       <div class="row">
         <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
         <button id="exp">Export block file</button>
         <button id="clr">Clear all</button>
+        <button id="theme">Dark mode</button>
       </div>
       <div class="row">
         <input id="pname" type="text" placeholder="Plan name" size="14">

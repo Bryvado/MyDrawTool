@@ -17,10 +17,27 @@ let pieces = new Uint16Array(MAXD + 1);
 const dirtyD = new Set(); let allDirty = true, raf = 0;
 
 function color(d) { const h = (d * 137.508) % 360, l = d % 3 === 0 ? 46 : d % 3 === 1 ? 58 : 38, s = d % 2 ? 68 : 52; return `hsl(${h.toFixed(0)},${s}%,${l}%)`; }
-function matchExpr(empty) { const e = ['match', ['coalesce', ['feature-state', 'd'], 0]]; for (let d = 1; d <= S.n; d++) e.push(d, color(d)); e.push(empty); return e; }
+function matchExpr(empty, fn) { const e = ['match', ['coalesce', ['feature-state', 'd'], 0]]; for (let d = 1; d <= S.n; d++) e.push(d, (fn || color)(d)); e.push(empty); return e; }
+// Partisan scale, shared by the block-group lean view and the district margin view.
+const STOPS = [[0.15, [165, 15, 21]], [0.35, [239, 101, 72]], [0.45, [253, 208, 162]], [0.5, [247, 247, 247]], [0.55, [198, 219, 239]], [0.65, [66, 146, 198]], [0.85, [8, 48, 107]]];
+function shareColor(s) { if (s <= STOPS[0][0]) return `rgb(${STOPS[0][1]})`; for (let k = 1; k < STOPS.length; k++) if (s <= STOPS[k][0]) { const [a, ca] = STOPS[k - 1], [b, cb] = STOPS[k], f = (s - a) / (b - a); return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * f))})`; } return `rgb(${STOPS[STOPS.length - 1][1]})`; }
+function marginColor(d) { const v = T.D[d] + T.R[d]; return v > 0.5 ? shareColor(T.D[d] / v) : '#bdbdbd'; }
 const SH = ['to-number', ['feature-state', 'sh'], -1];
-const LEAN = ['case', ['<', SH, 0], '#d9d9d9', ['interpolate', ['linear'], SH, 0.15, '#a50f15', 0.35, '#ef6548', 0.45, '#fdd0a2', 0.5, '#f7f7f7', 0.55, '#c6dbef', 0.65, '#4292c6', 0.85, '#08306b']];
-const FAINT = 'rgba(120,120,120,0.06)', CLEAR = 'rgba(0,0,0,0.01)';
+const LEAN = ['case', ['<', SH, 0], '#d9d9d9', ['interpolate', ['linear'], SH, ...STOPS.flatMap(([s, c]) => [s, `rgb(${c})`])]];
+const CLEAR = 'rgba(0,0,0,0.01)';
+// ---------- theme ----------
+let THEME = 'light';
+try { THEME = localStorage.getItem('txpainter.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
+document.documentElement.dataset.theme = THEME;
+const PAL = { light: { line: '#111', thin: 'rgba(40,40,40,0.22)', thin2: 'rgba(40,40,40,0.35)', cty: '#333', lab: '#222', halo: '#fff', faint: 'rgba(120,120,120,0.06)', blank: '#f4f4f2' },
+  dark: { line: '#f2f2f2', thin: 'rgba(230,230,230,0.22)', thin2: 'rgba(230,230,230,0.35)', cty: '#c9ced6', lab: '#e8e8e8', halo: '#111', faint: 'rgba(200,200,200,0.07)', blank: '#15181d' } };
+let C = PAL[THEME], FAINT = C.faint;
+async function loadStyle() {
+  let style = null, base = true;
+  try { const r = await fetch(THEME === 'dark' ? (CFG.basemapDark || CFG.basemap) : CFG.basemap); if (r.ok) style = await r.json(); } catch (e) {}
+  if (!style) { base = false; style = { version: 8, sources: {}, layers: [{ id: 'blank', type: 'background', paint: { 'background-color': C.blank } }] }; msg('Basemap unavailable. County lines only.', 6000); }
+  return { style, base };
+}
 function msg(t, ms) { const m = $('msg'); if (!t) { m.style.display = 'none'; return; } m.textContent = t; m.style.display = 'block'; if (ms) setTimeout(() => { if (m.textContent === t) m.style.display = 'none'; }, ms); }
 
 // ---------- data ----------
@@ -97,15 +114,20 @@ function applyAll() {
     if (a === SPLIT) { const v = S.ov.get(i), s = bStart[i]; disp[i] = plurality(i, v); bgState(i, { d: disp[i], split: true }); for (let k = 0; k < v.length; k++) blkState(s + k, { d: v[k] }); }
     else { disp[i] = a; bgState(i, { d: a, split: false }); } }
   const ne = edges.length / 2; for (let e = 0; e < ne; e++) { const a = edges[2 * e], b = edges[2 * e + 1]; edgeOn[e] = 9; setEdge(e, S.asg[a] === SPLIT || S.asg[b] === SPLIT ? 2 : disp[a] !== disp[b] ? 1 : 0); }
-  recount(); countPieces(); schedule();
+  recount(); countPieces(); schedule(); refreshMargin(true);
 }
 function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; bgState(i, { sh: v > 0 ? eD[i] / v : -1 }); } }
+// In the margin view a district's colour follows its running share, so the colours are refreshed as totals move.
+let marginT = 0;
+function refreshMargin(force) { if (S.view !== 'margin' || !S.ready) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now;
+  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('blk-fill', 'fill-color', matchExpr(CLEAR, marginColor)); }
 function setView(v) {
   S.view = v; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  if (!S.ready) return; const op = +$('op').value / 100, dist = v === 'dist';
-  map.setPaintProperty('bg-fill', 'fill-color', dist ? matchExpr(FAINT) : LEAN);
-  map.setPaintProperty('bg-fill', 'fill-opacity', dist ? ['step', ['zoom'], op, BLKZ, ['case', ['boolean', ['feature-state', 'split'], false], 0, op]] : op);
-  map.setPaintProperty('blk-fill', 'fill-color', dist ? matchExpr(CLEAR) : CLEAR);
+  if (!S.ready) return; const op = +$('op').value / 100, lean = v === 'lean', fn = v === 'margin' ? marginColor : color;
+  map.setPaintProperty('bg-fill', 'fill-color', lean ? LEAN : matchExpr(FAINT, fn));
+  map.setPaintProperty('bg-fill', 'fill-opacity', lean ? op : ['step', ['zoom'], op, BLKZ, ['case', ['boolean', ['feature-state', 'split'], false], 0, op]]);
+  map.setPaintProperty('blk-fill', 'fill-color', lean ? CLEAR : matchExpr(CLEAR, fn));
+  marginT = performance.now();
   map.setPaintProperty('blk-fill', 'fill-opacity', op);
   map.setLayoutProperty('blk-line', 'visibility', $('unit').value === 'blk' ? 'visible' : 'none');
 }
@@ -153,7 +175,7 @@ function paintAt(pt) {
   } else for (const x of query(pt, r, 'bg-fill')) { const i = x.id - 1;
     if (lv === 'county') { const k = U.county[i]; if (seen.has(k)) continue; seen.add(k); for (const j of members[k]) { if (only && S.asg[j]) continue; setBG(j, d); } }
     else { if (seen.has(i)) continue; seen.add(i); if (only && S.asg[i]) continue; setBG(i, d); } }
-  S.lastMs = performance.now() - t0; schedule();
+  S.lastMs = performance.now() - t0; schedule(); refreshMargin(false);
 }
 let hoverT = 0;
 function hover(pt) {
@@ -164,14 +186,14 @@ function hover(pt) {
   const i = f[0].id - 1, v = eD[i] + eR[i], a = S.asg[i];
   h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · ${U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`;
 }
-function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); } S.stroke = null; countPieces(); allDirty = true; schedule(); autosave(); }
+function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); autosave(); }
 function undo() {
   const s = S.undo.pop(); if (!s) return;
   for (let k = s.length - 1; k >= 0; k--) { const u = s[k];
     if (u.b !== undefined) setBlock(u.b, u.o);
     else if (u.ov) { setBG(u.i, u.ov[0]); const st = bStart[u.i]; for (let x = 0; x < u.ov.length; x++) if (u.ov[x] !== u.ov[0]) setBlock(st + x, u.ov[x]); }
     else setBG(u.i, u.o); }
-  countPieces(); allDirty = true; schedule(); autosave();
+  countPieces(); allDirty = true; schedule(); refreshMargin(true); autosave();
 }
 
 // ---------- saved plans (IndexedDB) ----------
@@ -206,29 +228,38 @@ function onWorker(e) {
 }
 
 // ---------- start ----------
+function addLayers(base) {
+  map.addSource('tx', { type: 'vector', url: 'pmtiles://' + url('texas.pmtiles') });
+  map.addSource('blk', { type: 'vector', url: 'pmtiles://' + (CFG.blockTiles || url('blocks.pmtiles')) });
+  // Sit above the basemap's land, water and roads but under its labels: insert before the first label layer that follows the last non-label layer.
+  let before; if (base) { const ls = map.getStyle().layers; let last = -1; ls.forEach((l, k) => { if (l.type !== 'symbol') last = k; }); before = ls[last + 1] && ls[last + 1].id; }
+  const ON = ['to-number', ['feature-state', 'on'], 0];
+  map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'blk-fill', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': matchExpr(CLEAR), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'blk-line', type: 'line', source: 'blk', 'source-layer': 'blk', minzoom: 13, layout: { visibility: 'none' }, paint: { 'line-color': C.thin2, 'line-width': 0.4 } }, before);
+  map.addLayer({ id: 'edge-thin', type: 'line', source: 'tx', 'source-layer': 'edge', minzoom: 10, paint: { 'line-color': C.thin, 'line-width': 0.4 } }, before);
+  map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', paint: { 'line-color': C.cty, 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 1.2] } }, before);
+  map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
+  map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
+  if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
+}
+async function setTheme(th) {
+  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Light mode' : 'Dark mode';
+  try { localStorage.setItem('txpainter.theme', th); } catch (e) {}
+  if (!S.ready) return; const { style, base } = await loadStyle();
+  S.ready = false; map.setStyle(style, { diff: false });
+  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
+}
 async function start() {
   await loadData(); bindColumns(); buildTable(); recount(); render();
-  let style = null, base = true;
-  try { const r = await fetch(CFG.basemap); if (r.ok) style = await r.json(); } catch (e) {}
-  if (!style) { base = false; style = { version: 8, sources: {}, layers: [{ id: 'blank', type: 'background', paint: { 'background-color': '#f4f4f2' } }] }; msg('Basemap unavailable. County lines only.', 6000); }
+  const { style, base } = await loadStyle();
   maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
   map = new maplibregl.Map({ container: 'map', style, bounds: [[-106.8, 25.7], [-93.4, 36.7]], dragRotate: false, boxZoom: false, pitchWithRotate: false, attributionControl: { compact: true } });
   window.painter = { S, T, map, applyAll, applyLean, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', async () => {
-    map.addSource('tx', { type: 'vector', url: 'pmtiles://' + url('texas.pmtiles') });
-    map.addSource('blk', { type: 'vector', url: 'pmtiles://' + (CFG.blockTiles || url('blocks.pmtiles')) });
-    const first = base ? map.getStyle().layers.find(l => l.type === 'symbol') : null, before = first && first.id;
-    const ON = ['to-number', ['feature-state', 'on'], 0];
-    map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
-    map.addLayer({ id: 'blk-fill', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': matchExpr(CLEAR), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
-    map.addLayer({ id: 'blk-line', type: 'line', source: 'blk', 'source-layer': 'blk', minzoom: 13, layout: { visibility: 'none' }, paint: { 'line-color': 'rgba(40,40,40,0.35)', 'line-width': 0.4 } }, before);
-    map.addLayer({ id: 'edge-thin', type: 'line', source: 'tx', 'source-layer': 'edge', minzoom: 10, paint: { 'line-color': 'rgba(40,40,40,0.22)', 'line-width': 0.4 } }, before);
-    map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', paint: { 'line-color': '#333', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 1.2] } }, before);
-    map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
-    map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': '#111', 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
-    if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': '#222', 'text-halo-color': '#fff', 'text-halo-width': 1.2 } }); } catch (e) {} }
+    addLayers(base);
     try { const p = await idb('readonly', s => s.get('__autosave')); loadSnapshot(p); } catch (e) {}
     S.ready = true; applyLean(); applyAll(); setView(S.view); listPlans();
     map.getCanvas().style.cursor = 'crosshair'; $('hover').textContent = 'Hover the map for details';
@@ -251,8 +282,8 @@ document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(
 $('op').oninput = () => setView(S.view);
 $('unit').onchange = () => { setView(S.view); if (level() === 'blk' && map && map.getZoom() < BLKZ) msg('Blocks appear from zoom 12. Zoom in to paint them.', 4000); };
 $('tb').onclick = e => { const r = e.target.closest('tr'); if (r) select(+r.dataset.d); };
-$('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); schedule(); autosave(); };
-$('elec').onchange = e => { S.elec = e.target.value; bindColumns(); recount(); if (S.ready) applyLean(); schedule(); autosave(); };
+$('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); schedule(); refreshMargin(true); autosave(); };
+$('elec').onchange = e => { S.elec = e.target.value; bindColumns(); recount(); if (S.ready) applyLean(); schedule(); refreshMargin(true); autosave(); };
 $('tol').oninput = () => { allDirty = true; schedule(); };
 $('nd').onchange = e => {
   const n = Math.max(1, Math.min(MAXD, Math.round(+e.target.value) || 31)); e.target.value = n; S.n = n;
@@ -261,6 +292,8 @@ $('nd').onchange = e => {
   if (S.cur > n) S.cur = n; S.undo = []; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
 };
 $('undo').onclick = undo;
+$('theme').textContent = THEME === 'dark' ? 'Light mode' : 'Dark mode';
+$('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 let clrArm = 0;
 $('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; setTimeout(() => { e.target.textContent = 'Clear all'; }, 4000); return; }
   clrArm = 0; e.target.textContent = 'Clear all'; S.asg.fill(0); S.ov = new Map(); S.undo = []; if (S.ready) applyAll(); autosave(); };

@@ -17,6 +17,14 @@ Python's `http.server` does not support range requests, so the map will not load
 
 To publish, turn on GitHub Pages for the repository root. Nothing needs building at deploy time.
 
+## Views
+
+- **District colours**: each district in its own colour.
+- **District margin**: each district shaded by its own Democratic share, updating as you paint.
+- **Block group lean**: each block group shaded by its Democratic share, with district borders on top.
+
+The Dark mode button switches the interface and the basemap, and the choice is remembered.
+
 ## Where the data comes from
 
 `config.js` sets `dataBase`, the folder or URL holding the four data files:
