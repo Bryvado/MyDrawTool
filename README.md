@@ -21,12 +21,12 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 
 Three layers are drawn, each with its own opacity slider:
 
-- **Lean**: every block group shaded by its Democratic share. Off by default.
+- **Precincts**: every block group shaded by its Democratic share. On by default, so unassigned areas show the partisan map.
 - **Districts**: the district fill, either each district in its own colour or each shaded by its own
   Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
 - **Borders**: district outlines.
 
-Raise Lean and lower Districts to see the partisan map through the plan.
+Lower Districts to see the partisan map through the plan, or lower Precincts to see district colours alone.
 The Dark mode button switches the interface and the basemap. Opacities and theme are remembered.
 
 ## Where the data comes from

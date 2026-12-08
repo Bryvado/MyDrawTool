@@ -136,7 +136,7 @@ function setView(v) {
   map.setPaintProperty('edge-split', 'line-opacity', ['match', ON, 2, 0.55 * bo, 0]);
   map.setLayoutProperty('blk-line', 'visibility', $('unit').value === 'blk' ? 'visible' : 'none');
   marginT = performance.now();
-  try { localStorage.setItem('txpainter.opacity', JSON.stringify([$('op').value, $('oplean').value, $('opline').value])); } catch (e) {}
+  try { localStorage.setItem('txpainter.opacity2', JSON.stringify([$('op').value, $('oplean').value, $('opline').value])); } catch (e) {}
 }
 
 // ---------- table ----------
@@ -242,7 +242,7 @@ function addLayers(base) {
   let before; if (base) { const ls = map.getStyle().layers; let last = -1; ls.forEach((l, k) => { if (l.type !== 'symbol') last = k; }); before = ls[last + 1] && ls[last + 1].id; }
   map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'blk-hit', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
-  map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 0, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'blk-fill', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': matchExpr(CLEAR), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'blk-line', type: 'line', source: 'blk', 'source-layer': 'blk', minzoom: 13, layout: { visibility: 'none' }, paint: { 'line-color': C.thin2, 'line-width': 0.4 } }, before);
@@ -288,7 +288,7 @@ async function start() {
 // ---------- controls ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); if (map) map.getCanvas().style.cursor = S.tool === 'pan' ? '' : 'crosshair'; });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
-try { const o = JSON.parse(localStorage.getItem('txpainter.opacity') || 'null'); if (o) { $('op').value = o[0]; $('oplean').value = o[1]; $('opline').value = o[2]; } } catch (e) {}
+try { const o = JSON.parse(localStorage.getItem('txpainter.opacity2') || 'null'); if (o) { $('op').value = o[0]; $('oplean').value = o[1]; $('opline').value = o[2]; } } catch (e) {}
 for (const id of ['op', 'oplean', 'opline']) $(id).oninput = () => setView(S.view);
 $('unit').onchange = () => { setView(S.view); if (level() === 'blk' && map && map.getZoom() < BLKZ) msg('Blocks appear from zoom 12. Zoom in to paint them.', 4000); };
 $('tb').onclick = e => { const r = e.target.closest('tr'); if (r) select(+r.dataset.d); };
