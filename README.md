@@ -1,8 +1,8 @@
 # Texas district painter
 
 A static web app for drawing Texas districts by hand on updated population, statewide.
-Paint block groups or whole counties, watch population deviation and partisan share update per district,
-and move plans to and from Dave's Redistricting (DRA) as block assignment files.
+Paint precincts or whole counties, split a precinct into its census blocks when you need to, watch population
+deviation and partisan share update per district, and move plans to and from Dave's Redistricting (DRA).
 
 ## Run it
 
@@ -17,54 +17,83 @@ Python's `http.server` does not support range requests, so the map will not load
 
 To publish, turn on GitHub Pages for the repository root. Nothing needs building at deploy time.
 
+## Painting
+
+- The base unit is the precinct: the 9,007 Texas precincts DRA uses. Paint level can also be set to County.
+- Clicking or dragging from a precinct already in the selected district erases instead of painting.
+- **Double-click a precinct to edit its blocks.** Its census blocks appear at whatever zoom you are at, and the brush,
+  box and lasso then work on those blocks. Click outside the precinct or press Esc to finish.
+  Tick "Split with neighbours" to open the precincts next to it at the same time.
+- Hold Ctrl and drag to select everything a box touches. Hold Alt and drag to draw a lasso, which takes the units
+  whose centres fall inside it. Either one paints the selected district, or erases if the Erase tool is active.
+- The Lock column freezes a district: it cannot gain or lose territory until unlocked. Click the column heading to
+  lock or unlock all.
+
 ## Views
 
 Three layers are drawn, each with its own opacity slider:
 
-- **Precincts**: every block group shaded by its Democratic share. On by default, so unassigned areas show the partisan map.
+- **Precincts**: every precinct shaded either by Democratic share or by net votes per square kilometre.
+  In the net-vote view the colour is the leading party and the strength is how many net votes sit in that area;
+  the Strength menu multiplies it. On by default.
 - **Districts**: the district fill, either each district in its own colour or each shaded by its own
   Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
 - **Borders**: district outlines.
 
-Lower Districts to see the partisan map through the plan, or lower Precincts to see district colours alone.
 The Dark mode button switches the interface and the basemap. Opacities and theme are remembered.
+
+## Plan monitor
+
+The panel at the top left of the map updates as you paint.
+
+- **Districts by Democratic share**: every district as a dot on one axis, with lines at 50% and at your floor.
+  The shaded band from 35% to 50% is where votes are spent without winning. Hollow dots are under half full.
+  Click a dot to select that district.
+- **Seats held if the state swings Republican**: the count of districts still above 50% after a uniform shift of
+  0 to 8 points.
+- **Selected district**: population against the ideal and the allowed band, and share against 50% and the floor.
+- **Left to assign**: unassigned population in districts' worth, and its Democratic share.
+
+## Import and export
+
+Import takes a DRA block assignment file or a DRA precinct assignment file. Export writes a block assignment file.
+A plan drawn in DRA comes in exactly: a precinct DRA split is stored block by block.
 
 ## Where the data comes from
 
-`config.js` sets `dataBase`, the folder or URL holding the four data files:
+`config.js` sets `dataBase`, the folder or URL holding the data files:
 
 | File | Contents |
 |---|---|
-| `texas.pmtiles` | Vector tiles, zoom 4 to 12: block groups, their shared borders, counties, county label points |
-| `blocks.pmtiles` | Vector tiles at zoom 12: all 668,757 census blocks |
-| `columns.bin` | One Float32 column per block group for each population and election field |
+| `texas.pmtiles` | Vector tiles, zoom 4 to 12: precincts, their shared borders, counties, county label points |
+| `blocks.pmtiles` | Vector tiles at zoom 12: all 668,757 census blocks. Read only for precincts being edited or already split |
+| `columns.bin` | One Float32 column per precinct for each population and election field |
 | `blk_columns.bin` | The same columns per block |
-| `bg_start.bin`, `blk_suffix.bin` | Which blocks belong to each block group, and their block numbers |
-| `edges.bin` | Pairs of block-group indexes, one pair per shared border |
-| `units.json` | Block-group ids, county lookup, column names, and each block group's census blocks |
+| `unit_start.bin`, `blk_geoid.bin` | Which blocks belong to each precinct, and their GEOIDs |
+| `area.bin`, `bbox.bin` | Precinct area in square km and bounding box |
+| `edges.bin` | Pairs of precinct indexes, one pair per shared border |
+| `units.json` | Precinct ids and names, county lookup, column names |
 
-`dataBase` can point at another host. That host must allow range requests and, if it is a different
-origin, send CORS headers.
+`dataBase` can point at another host, and `blockTiles` can point at `blocks.pmtiles` somewhere else.
+The host must allow range requests and, if it is a different origin, send CORS headers.
 
 ## How it stays fast
 
 - Tiles are cut ahead of time, so the browser never tiles geometry.
 - District colour and district borders are MapLibre feature-state. Painting changes state and never re-uploads shapes.
-- Borders are drawn from the shared-border layer, only where the two sides are in different districts.
+- Blocks are fetched and decoded only for the one or few precincts being edited, so no zoom level carries block shapes
+  for the whole view.
 - District totals are running sums. A paint event adjusts the two districts involved.
-- Import and export of block files run in a worker.
-- Plans are stored in IndexedDB.
+- Import and export run in a worker. Plans are stored in IndexedDB.
 
 ## Rebuilding the data
 
 ```
-python build/prep.py BG_ZIP BLOCK_POP_CSV ACS_B01003_DAT POP2025_CSV NAME=election.csv [NAME=election.csv ...]
-python build/columns.py BLOCK_POP_CSV ACS_B01003_DAT POP2025_CSV NAME=election.csv [NAME=election.csv ...]
-python build/blocks.py TABBLOCK_ZIP
+python build/units.py PRECINCT_ZIP TABBLOCK_ZIP BLOCK_POP_CSV ACS_B01003_DAT POP2025_CSV NAME=election.csv [NAME=election.csv ...]
 npm run tiles
 ```
 
-- `BG_ZIP`: Census TIGER/Line 2020 block groups for Texas (`tl_2020_48_bg.zip`).
+- `PRECINCT_ZIP`: DRA's Texas precinct shapes, `2020_VTD/TX/Geojson_TX.v07.zip` from github.com/dra2020/vtd_data.
 - `TABBLOCK_ZIP`: Census TIGER/Line 2020 blocks for Texas (`tl_2020_48_tabblock20.zip`).
 - `BLOCK_POP_CSV`: `GEOID20,pop` for every 2020 block (P.L. 94-171).
 - `ACS_B01003_DAT`: the ACS 5-year table B01003 summary file (`acsdt5y2024-b01003.dat`).
@@ -72,24 +101,25 @@ npm run tiles
 - Each election file is block level with columns `GEOID20,D,R,Tot`, the same layout DRA takes as a custom dataset.
   Every election you pass becomes a choice in the Election menu. Label it in `config.js`.
 
-`prep.py` needs geopandas and shapely 2.1 or later. `blocks.py` also needs `mapbox-vector-tile` and about 4 GB of memory. `pack.py` needs the `pmtiles` Python package.
+`units.py` needs geopandas, shapely 2.1 or later, pyogrio and mapbox-vector-tile, and about 4 GB of memory.
+`pack.py` needs the `pmtiles` Python package.
 
-## Blocks
-
-Block groups are the working unit. A block group that lies wholly in one district stores one number.
-One that is divided stores a district for each of its blocks, and only those blocks are drawn from the block tiles.
-Choose the Block paint level and zoom to 12 or closer to paint single blocks. Imports and exports are exact at block level.
+Each block is assigned to the precinct that contains it, and precinct shapes are the unions of their blocks, so the
+two layers line up exactly.
 
 ## Limits
 
-- Borders inside a divided block group are shown by colour. The dashed line around it marks it as divided.
-- The piece count treats a divided block group as part of every district it holds, so a district joined only
-  through a thin run of blocks is counted as joined. DRA remains the check for strict contiguity.
-- Contiguity is judged on shared land borders. Block groups that touch only across water count as apart.
-- The 2025 population is an estimate: ACS 2020-24 block-group totals scaled to the Census Bureau's
-  July 2025 county estimates, spread to blocks by their 2020 shares.
+- Borders inside a split precinct are shown by block colour while it is open, and by a dashed outline otherwise.
+- The piece count treats a split precinct as part of every district it holds, so a district joined only through a
+  thin run of blocks is counted as joined. DRA remains the check for strict contiguity.
+- Contiguity is judged on shared land borders. Precincts that touch only across water count as apart.
+- Precinct populations for 2024 and 2025 are sums of block estimates: ACS 2020-24 block-group totals spread to
+  blocks by their 2020 shares, and for 2025 scaled to the Census Bureau's July 2025 county estimates.
+- Precinct vote totals are rebuilt from votes that were spread to blocks, so they can differ slightly from the
+  official precinct returns.
 
 ## Sources
 
-U.S. Census Bureau: TIGER/Line 2020, P.L. 94-171, ACS 2020-24 5-year, Vintage 2025 county estimates.
-Basemap: OpenFreeMap. Libraries: MapLibre GL JS, PMTiles, geojson-vt, vt-pbf.
+Dave's Redistricting precinct shapes (dra2020/vtd_data). U.S. Census Bureau: TIGER/Line 2020, P.L. 94-171,
+ACS 2020-24 5-year, Vintage 2025 county estimates. Basemap: OpenFreeMap.
+Libraries: MapLibre GL JS, PMTiles, geojson-vt, vt-pbf.

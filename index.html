@@ -9,7 +9,22 @@
 </head>
 <body>
 <div id="app">
-  <div id="map"><div id="msg"></div><div id="hover">Loading</div></div>
+  <div id="map"><svg id="sel"></svg><div id="msg"></div><div id="hover">Loading</div>
+    <div id="mon">
+      <div class="monh"><b>Plan monitor</b><label for="floor">Floor %</label><input id="floor" type="number" min="50" max="70" step="0.5" value="55"><button id="montog">Hide</button></div>
+      <div class="monb">
+        <div class="cap">Districts by Democratic share</div>
+        <svg id="ladder" width="316" height="90"></svg>
+        <div id="ladcap" class="counts"></div>
+        <div class="cap">Seats held if the state swings Republican, in points</div>
+        <svg id="swing" width="316" height="62" viewBox="0 0 316 62"></svg>
+        <div class="cap" id="curt"></div>
+        <svg id="curpop" width="316" height="18" viewBox="0 0 316 18"></svg><div class="val" id="curpopt"></div>
+        <svg id="cursh" width="316" height="18" viewBox="0 0 316 18"></svg><div class="val" id="cursht"></div>
+        <div class="val" id="left"></div>
+      </div>
+    </div>
+  </div>
   <div id="side">
     <div id="ctl">
       <div class="row">
@@ -29,9 +44,10 @@
       </div>
       <div class="row">
         <label for="unit">Paint level</label>
-        <select id="unit"><option value="bg">Block group</option><option value="county">County</option><option value="blk">Block</option></select>
+        <select id="unit"><option value="bg">Precinct</option><option value="county">County</option></select>
         <label for="brush">Size</label><input id="brush" type="range" min="0" max="60" value="8">
         <label><input id="onlyun" type="checkbox"> Only unassigned</label>
+        <label title="When you double-click a precinct to edit its blocks, open the precincts next to it too"><input id="nbr" type="checkbox"> Split with neighbours</label>
       </div>
       <div class="row">
         <label>Districts as</label>
@@ -40,8 +56,14 @@
       </div>
       <div class="row">
         <label for="op" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="70">
-        <label for="oplean" title="Opacity of the partisan shading of each block group, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">
+        <label for="oplean" title="Opacity of the shading of each precinct, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">
         <label for="opline" title="Opacity of district borders">Borders</label><input id="opline" type="range" min="0" max="100" value="100">
+      </div>
+      <div class="row">
+        <label for="leanmode">Precincts show</label>
+        <select id="leanmode"><option value="share">Democratic share</option><option value="dens">Net votes per sq km</option></select>
+        <label for="mult" title="Multiplies how strongly net vote density shows">Strength</label>
+        <select id="mult"><option value="0.5">&times;0.5</option><option value="1" selected>&times;1</option><option value="2">&times;2</option><option value="4">&times;4</option><option value="8">&times;8</option><option value="16">&times;16</option></select>
       </div>
       <div class="row">
         <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
@@ -55,10 +77,10 @@
         <select id="pload"><option value="">Load plan</option></select>
         <button id="pdel">Delete</button>
       </div>
-      <div id="help">Drag to paint. Hold Space to pan. Up and Down change district. [ and ] resize the brush.</div>
+      <div id="help">Drag to paint precincts. Click one already in the selected district to erase it. Double-click a precinct to edit its blocks, then click outside it or press Esc. Ctrl-drag for a box, Alt-drag for a lasso. Space pans. Up and Down change district. [ and ] resize the brush.</div>
     </div>
     <div id="sum"></div>
-    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody></table></div>
   </div>
 </div>
 <script src="vendor/maplibre-gl.js"></script>
