@@ -286,6 +286,22 @@ function tryBG(i, d, only, er) {
     if (free) setBG(i, d); else for (let k = 0; k < n; k++) tryBlock(s + k, d, only, er); return; }
   if (a === d || S.locked[a] || (only && a) || (er && a !== S.cur)) return; setBG(i, d);
 }
+// Which blocks of a precinct touch, from their shared edges. Shapes never change, so this is kept.
+const BADJ = new Map();
+function blockAdj(i) {
+  let adj = BADJ.get(i); if (adj) return adj; adj = new Map(); const seg = new Map(), key = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
+  for (const f of GEO.get(i) || []) { const b = f.id - 1, g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates; if (!adj.has(b)) adj.set(b, new Set());
+    for (const poly of polys) for (const ring of poly) for (let k = 0; k < ring.length - 1; k++) { const p = key(ring[k]), q = key(ring[k + 1]), kk = p < q ? p + '|' + q : q + '|' + p, o = seg.get(kk);
+      if (o === undefined) seg.set(kk, b); else if (o !== b) { adj.get(o).add(b); adj.get(b).add(o); } } }
+  BADJ.set(i, adj); return adj;
+}
+// One piece of a split precinct: the blocks joined to a hit block through blocks of the same district.
+function pieceOf(i, hits) {
+  const adj = blockAdj(i), out = new Set(), st = [];
+  for (const h of hits) { if (out.has(h)) continue; const d = blkDist(h); out.add(h); st.push(h);
+    while (st.length) { const x = st.pop(); for (const y of adj.get(x) || []) if (!out.has(y) && blkDist(y) === d) { out.add(y); st.push(y); } } }
+  return out;
+}
 function paintAt(pt) {
   const t0 = performance.now(), r = +$('brush').value, er = S.tool === 'paint' && S.strokeErase, d = S.tool === 'erase' || er ? 0 : S.cur, only = $('onlyun').checked && d !== 0, seen = new Set(), lv = level(); let under = null;
   if (d && S.locked[d]) { msg(`District ${d} is locked.`, 2000); return; }
@@ -293,9 +309,9 @@ function paintAt(pt) {
   else for (const x of query(pt, r, 'bg-hit')) { const i = x.id - 1;
     if (lv === 'county') { const k = U.county[i]; if (seen.has(k)) continue; seen.add(k); for (const j of members[k]) tryBG(j, d, only, er); }
     else { if (seen.has(i)) continue; seen.add(i);
-      // A split precinct gives up only the pieces under the brush, so filling a hole does not retake the rest.
-      if (S.asg[i] === SPLIT && PCU.has(i)) { if (!under) { under = new Map(); for (const f of query(pt, r, 'pc-fill')) { const b = f.id - 1, u = blkBG[b]; if (!under.has(u)) under.set(u, new Set()); under.get(u).add(blkDist(b)); } }
-        const from = under.get(i); if (from) { const s = bStart[i], v = S.ov.get(i).slice(); for (let k = 0; k < v.length; k++) if (from.has(v[k])) tryBlock(s + k, d, only, er); } }
+      // A split precinct gives up only the piece under the brush: the connected run of blocks in one district.
+      if (S.asg[i] === SPLIT && PCU.has(i)) { if (!under) { under = new Map(); for (const f of query(pt, r, 'pc-fill')) { const b = f.id - 1, u = blkBG[b]; if (!under.has(u)) under.set(u, new Set()); under.get(u).add(b); } }
+        const hits = under.get(i); if (hits) for (const b of pieceOf(i, hits)) tryBlock(b, d, only, er); }
       else tryBG(i, d, only, er); } }
   S.lastMs = performance.now() - t0; schedule(); refreshMargin(false);
 }
@@ -365,6 +381,17 @@ async function fetchUnits(units) {
 function tilesFor(i) { const n = Math.pow(2, BLKZ), tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
   return (tx(bbox[4 * i + 2]) - tx(bbox[4 * i]) + 1) * (ty(bbox[4 * i + 1]) - ty(bbox[4 * i + 3]) + 1); }
 // District borders inside one split precinct: block edges whose two sides are in different districts.
+// Block outlines for the open precinct, leaving out the cuts made where a block crosses a tile edge.
+function blockEdges(feats) {
+  const n = Math.pow(2, BLKZ), fx = q => (q[0] + 180) / 360 * n, fy = q => { const r = q[1] * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+  const onGrid = (u, v) => { const r = Math.round(u); return Math.abs(u - r) < 1e-4 && Math.abs(v - r) < 1e-4; }, out = [];
+  for (const f of feats) { const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    for (const poly of polys) for (const ring of poly) { let run = [ring[0]];
+      for (let k = 0; k < ring.length - 1; k++) { const p = ring[k], q = ring[k + 1];
+        if (onGrid(fx(p), fx(q)) || onGrid(fy(p), fy(q))) { if (run.length > 1) out.push(run); run = [q]; } else run.push(q); }
+      if (run.length > 1) out.push(run); } }
+  return out;
+}
 function unitLines(i) {
   const v = S.ov.get(i), s = bStart[i], seen = new Map(), out = [], key = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
   for (const f of GEO.get(i)) { const d = v[f.id - 1 - s], g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
@@ -399,7 +426,7 @@ function placeRecon() {
 // Close the block view. Precincts left split are redrawn as pieces along the new lines; untouched ones return to whole.
 function exitFocus(quiet) {
   if (!FOCUS.size) return; const units = [...FOCUS]; FOCUS.clear(); focusBlocks.clear();
-  if (map.getSource('focus')) { map.removeFeatureState({ source: 'focus' }); map.getSource('focus').setData({ type: 'FeatureCollection', features: [] }); }
+  if (map.getSource('focus')) { map.removeFeatureState({ source: 'focus' }); map.getSource('focus').setData({ type: 'FeatureCollection', features: [] }); map.getSource('focuslines').setData({ type: 'FeatureCollection', features: [] }); }
   for (const i of units) { bgState(i, { focus: false }); pcDirty.add(i); }
   placeRecon(); schedulePieces(); if (!quiet) msg('');
 }
@@ -414,6 +441,7 @@ async function setFocus(units) {
     await rebuildPieces();
     const feats = []; for (const i of units) for (const f of GEO.get(i)) feats.push(f);
     map.getSource('focus').setData({ type: 'FeatureCollection', features: feats });
+    map.getSource('focuslines').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: blockEdges(feats) } }] });
     for (const b of focusBlocks) map.setFeatureState({ source: 'focus', id: b + 1 }, { d: blkDist(b) });
     placeRecon(); msg(`Editing blocks in ${units.length === 1 ? 'precinct ' + (U.names[units[0]] || '') : units.length + ' precincts'}. Press Reconsolidate, click outside or press Esc when done.`);
   } catch (e) { console.error(e); msg('Could not load blocks: ' + e.message, 6000); } finally { focusBusy = false; }
@@ -439,10 +467,15 @@ function finishSel() {
       if (!inPoly(sx / ring.length, sy / ring.length, s.pts)) { out.add(f.id); continue; } }
     ids.add(f.id);
   }
+  // Split precincts in the selection give up only the pieces the selection reaches.
+  const pcHits = new Map(); if (!blk && lv !== 'county') for (const f of map.queryRenderedFeatures([[x0, y0], [x1, y1]], { layers: ['pc-fill'] })) {
+    if (s.type === 'lasso') { const g = f.geometry, ring = g.type === 'Polygon' ? g.coordinates[0] : g.coordinates[0][0]; let sx = 0, sy = 0; for (const c of ring) { const q = map.project(c); sx += q.x; sy += q.y; } if (!inPoly(sx / ring.length, sy / ring.length, s.pts)) continue; }
+    const b = f.id - 1, u = blkBG[b]; if (!pcHits.has(u)) pcHits.set(u, new Set()); pcHits.get(u).add(b); }
   S.painting = true; S.strokeErase = false; S.stroke = []; const seen = new Set(), t0 = performance.now();
   for (const id of ids) { const u = id - 1;
     if (blk) tryBlock(u, d, only, false);
     else if (lv === 'county') { const k = U.county[u]; if (seen.has(k)) continue; seen.add(k); for (const j of members[k]) tryBG(j, d, only, false); }
+    else if (S.asg[u] === SPLIT && PCU.has(u)) { const h = pcHits.get(u); if (h) for (const b of pieceOf(u, h)) tryBlock(b, d, only, false); }
     else tryBG(u, d, only, false); }
   S.lastMs = performance.now() - t0; endStroke();
 }
@@ -516,12 +549,13 @@ function addLayers(base) {
   const under = before;
   map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addSource('focus', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
+  map.addSource('focuslines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
   map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'pc-fill', type: 'fill', source: 'pieces', paint: { 'fill-color': matchExpr('rgba(0,0,0,0)'), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'focus-hit', type: 'fill', source: 'focus', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
-  map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6 } }, under);
-  map.addLayer({ id: 'focus-line', type: 'line', source: 'focus', paint: { 'line-color': C.line, 'line-opacity': 0.55, 'line-width': 0.7 } }, before);
+  map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
+  map.addLayer({ id: 'focus-line', type: 'line', source: 'focuslines', paint: { 'line-color': C.line, 'line-opacity': 0.55, 'line-width': 0.7 } }, before);
   map.addLayer({ id: 'edge-thin', type: 'line', source: 'tx', 'source-layer': 'edge', minzoom: 10, paint: { 'line-color': C.thin, 'line-width': 0.4 } }, before);
   map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', paint: { 'line-color': C.cty, 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 1.2] } }, before);
   map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
@@ -545,7 +579,7 @@ async function start() {
   const { style, base } = await loadStyle();
   PM = new pmtiles.PMTiles(CFG.blockTiles || url('blocks.pmtiles')); const proto = new pmtiles.Protocol(); proto.add(PM); maplibregl.addProtocol('pmtiles', proto.tile);
   map = new maplibregl.Map({ container: 'map', style, bounds: [[-106.8, 25.7], [-93.4, 36.7]], dragRotate: false, boxZoom: false, doubleClickZoom: false, pitchWithRotate: false, attributionControl: { compact: true } });
-  window.painter = { S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
+  window.painter = { get bbox() { return bbox; }, pieceOf, blockAdj, S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', async () => {
