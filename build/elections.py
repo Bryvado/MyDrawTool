@@ -9,7 +9,7 @@ u = json.load(open(os.path.join(DATA, 'units.json'))); N, NBLK = u['n'], u['nblk
 d = pd.read_csv(sys.argv[1], dtype={'GEOID20': str}).set_index('GEOID20').reindex(u['ids'])
 assert not d.iloc[:, 1].isna().any(), 'precinct ids do not match'
 OFFICE = {'PRES': 'President', 'SEN': 'U.S. Senate', 'GOV': 'Governor', 'AG': 'Attorney General', 'LTG': 'Lt. Governor', 'CMPTR': 'Comptroller',
-          'TREAS': 'Comptroller', 'SCC': 'Supreme Court, all seats', 'CONG': 'U.S. House', 'COMP': 'composite'}
+          'TREAS': 'Comptroller', 'SCC': 'Supreme Court', 'CONG': 'U.S. House', 'COMP': 'composite'}
 RANK = ['PRES', 'SEN', 'GOV', 'LTG', 'AG', 'CMPTR', 'TREAS', 'SCC', 'CONG']
 keys = sorted({c[2:].rsplit('_', 1)[0] for c in d.columns if c.startswith('E_')})
 out, meta = [], []

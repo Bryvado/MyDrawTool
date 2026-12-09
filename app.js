@@ -17,12 +17,13 @@ const T = { P: new Float64Array(MAXD + 1), D: new Float64Array(MAXD + 1), R: new
 let pieces = new Uint16Array(MAXD + 1);
 const dirtyD = new Set(); let allDirty = true, raf = 0;
 
-function color(d) { const h = (d * 137.508) % 360, l = d % 3 === 0 ? 46 : d % 3 === 1 ? 58 : 38, s = d % 2 ? 68 : 52; return `hsl(${h.toFixed(0)},${s}%,${l}%)`; }
+function color(d) { let h = (d * 137.508) % 360; const near = (x, c) => Math.abs(((x - c + 540) % 360) - 180) < 15; if (near(h, 6) || near(h, 208)) h = (h + 34) % 360;
+  const dk = typeof THEME !== 'undefined' && THEME === 'dark', l = (dk ? 62 : 58) + (d % 3 === 0 ? -9 : d % 3 === 1 ? 0 : 8), s = (dk ? 50 : 55) + (d % 2 ? 8 : -4); return `hsl(${h.toFixed(0)},${s}%,${l}%)`; }
 function matchExpr(empty, fn) { const e = ['match', ['coalesce', ['feature-state', 'd'], 0]]; for (let d = 1; d <= S.n; d++) e.push(d, (fn || color)(d)); e.push(empty); return e; }
 // Partisan scale, shared by the block-group lean view and the district margin view.
-const STOPS = [[0.15, [165, 15, 21]], [0.35, [239, 101, 72]], [0.45, [253, 208, 162]], [0.5, [247, 247, 247]], [0.55, [198, 219, 239]], [0.65, [66, 146, 198]], [0.85, [8, 48, 107]]];
+const STOPS = [[0.15, [169, 48, 46]], [0.30, [201, 87, 74]], [0.40, [227, 154, 126]], [0.45, [243, 210, 191]], [0.5, [244, 241, 234]], [0.55, [203, 221, 234]], [0.60, [141, 181, 214]], [0.70, [74, 136, 189]], [0.85, [42, 96, 158]]];
 function shareColor(s) { if (s <= STOPS[0][0]) return `rgb(${STOPS[0][1]})`; for (let k = 1; k < STOPS.length; k++) if (s <= STOPS[k][0]) { const [a, ca] = STOPS[k - 1], [b, cb] = STOPS[k], f = (s - a) / (b - a); return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * f))})`; } return `rgb(${STOPS[STOPS.length - 1][1]})`; }
-function marginColor(d) { const v = T.D[d] + T.R[d]; return v > 0.5 ? shareColor(T.D[d] / v) : '#bdbdbd'; }
+function marginColor(d) { const v = T.D[d] + T.R[d]; return v > 0.5 ? shareColor(T.D[d] / v) : '#c9c5bc'; }
 const SH = ['to-number', ['feature-state', 'sh'], -1];
 const LEAN = ['case', ['<', SH, 0], '#d9d9d9', ['interpolate', ['linear'], SH, ...STOPS.flatMap(([s, c]) => [s, `rgb(${c})`])]];
 const CLEAR = 'rgba(0,0,0,0.01)';
@@ -30,8 +31,8 @@ const CLEAR = 'rgba(0,0,0,0.01)';
 let THEME = 'light';
 try { THEME = localStorage.getItem('txpainter.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
 document.documentElement.dataset.theme = THEME;
-const PAL = { light: { line: '#111', thin: 'rgba(40,40,40,0.22)', thin2: 'rgba(40,40,40,0.35)', cty: '#333', lab: '#222', halo: '#fff', faint: 'rgba(120,120,120,0.06)', empty: 'rgba(255,255,255,0.75)', blank: '#f4f4f2' },
-  dark: { line: '#f2f2f2', thin: 'rgba(230,230,230,0.22)', thin2: 'rgba(230,230,230,0.35)', cty: '#c9ced6', lab: '#e8e8e8', halo: '#111', faint: 'rgba(200,200,200,0.07)', empty: 'rgba(40,44,52,0.8)', blank: '#15181d' } };
+const PAL = { light: { line: '#14213a', thin: 'rgba(20,33,58,0.22)', thin2: 'rgba(20,33,58,0.35)', cty: '#14213a', lab: '#14213a', halo: '#fbf9f4', faint: 'rgba(20,33,58,0.05)', empty: 'rgba(255,255,255,0.75)', blank: '#f1ede4' },
+  dark: { line: '#f3efe6', thin: 'rgba(243,239,230,0.24)', thin2: 'rgba(243,239,230,0.36)', cty: '#aab6cc', lab: '#f3efe6', halo: '#0e1626', faint: 'rgba(243,239,230,0.06)', empty: 'rgba(22,33,58,0.8)', blank: '#0a101c' } };
 let C = PAL[THEME], FAINT = C.faint, BASE = 'plain';
 try { BASE = localStorage.getItem('txpainter.base') || 'plain'; } catch (e) {}
 // Street background: keep motorways as drawn, fade the other main roads, drop local streets, paths, rail and their names.
@@ -215,7 +216,7 @@ function setView(v) {
   S.view = v; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100, fn = v === 'margin' ? marginColor : color;
   const dens = $('leanmode').value === 'dens', k = (+$('mult').value || 1) / Math.sqrt(800), ND = ['to-number', ['feature-state', 'nd'], 0];
-  map.setPaintProperty('bg-lean', 'fill-color', dens ? ['case', ['>=', ND, 0], '#08519c', '#a50f15'] : LEAN);
+  map.setPaintProperty('bg-lean', 'fill-color', dens ? ['case', ['>=', ND, 0], '#2a609e', '#a9302e'] : LEAN);
   map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['min', 1, ['*', k, ['sqrt', ['abs', ND]]]]] : lo);
   const FOC = ['boolean', ['feature-state', 'focus'], false];
   map.setPaintProperty('bg-fill', 'fill-color', matchExpr(lo > 0 ? CLEAR : FAINT, fn));
@@ -256,7 +257,8 @@ function render() {
   let w50 = 0, w55 = 0, mn = Infinity, mx = -Infinity, drawn = 0, split = 0;
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
     const v = T.D[d] + T.R[d], sh = v ? T.D[d] / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
-  $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Unassigned <b>${fmt(Math.max(0, T.P[0]))}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Dem above 50% <b>${w50}</b></span><span>Dem above 55% <b>${w55}</b></span><span>Not contiguous <b>${split}</b></span><span>Split precincts <b>${S.ov.size}</b></span><span>Paint <b>${S.lastMs.toFixed(1)} ms</b></span>`;
+  const un = Math.max(0, T.P[0]);
+  $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>`;
   renderMonitor(ideal, tol);
 }
 // ---------- plan monitor (top-left of the map) ----------
@@ -264,10 +266,10 @@ function render() {
 // Bullets: the selected district against its population and share targets.
 const MW = 316, XS = s => 10 + (Math.min(0.75, Math.max(0.15, s)) - 0.15) / 0.6 * (MW - 20);
 function renderMonitor(ideal, tol) {
-  if ($('mon').classList.contains('closed')) return;
   const floor = Math.min(0.7, Math.max(0.5, (+$('floor').value || 55) / 100)), ds = [];
   for (let d = 1; d <= S.n; d++) { const p = T.P[d], v = T.D[d] + T.R[d]; if (p > 0.5 && v > 0.5) ds.push({ d, s: T.D[d] / v, part: p < 0.5 * ideal }); }
   ds.sort((a, b) => a.s - b.s);
+  if (!$('mon').hidden) {
   const r = ds.length > 60 ? 2.3 : 3.4, step = 2 * r + 0.8, lv = []; let maxL = 0;
   for (const q of ds) { q.x = XS(q.s); let l = 0; while (lv.some(o => o.l === l && Math.abs(o.x - q.x) < step)) l++; q.l = l; lv.push(q); if (l > maxL) maxL = l; }
   const base = 12 + maxL * step + r, H = base + r + 18; let g = '', cnt = [0, 0, 0, 0];
@@ -277,7 +279,7 @@ function renderMonitor(ideal, tol) {
   g += `<line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="2" y2="${base + r + 1}"/><line class="flr" x1="${XS(floor)}" x2="${XS(floor)}" y1="2" y2="${base + r + 1}"/>`;
   for (const q of ds) { cnt[q.s < 0.35 ? 0 : q.s < 0.5 ? 1 : q.s < floor ? 2 : 3]++;
     g += `<circle data-d="${q.d}" cx="${q.x.toFixed(1)}" cy="${(base - q.l * step).toFixed(1)}" r="${q.d === S.cur ? r + 1.2 : r}" class="dot${q.part ? ' part' : ''}${q.d === S.cur ? ' cur' : ''}"${q.d === S.cur ? ` style="stroke:${color(q.d)}"` : ''}><title>District ${q.d}: ${(100 * q.s).toFixed(1)}%</title></circle>`; }
-  const lad = $('ladder'); lad.setAttribute('viewBox', `0 0 ${MW} ${H}`); lad.setAttribute('height', H); lad.innerHTML = g;
+  const lad = $('ladder'); lad.setAttribute('viewBox', `0 0 ${MW} ${H}`); lad.innerHTML = g;
   $('ladcap').innerHTML = `<span><b>${cnt[0]}</b> packed</span><span><b>${cnt[1]}</b> wasted, 35 to 50</span><span><b>${cnt[2]}</b> thin</span><span><b>${cnt[3]}</b> at ${Math.round(floor * 100)}+</span>`;
   // swing line
   const K = 8, n = S.n, sx = k => 22 + k * (MW - 44) / K, sy = c => 46 - c / n * 34, held = []; for (let k = 0; k <= K; k++) held.push(ds.filter(q => q.s - k / 100 > 0.5).length);
@@ -286,6 +288,10 @@ function renderMonitor(ideal, tol) {
   s += `<path class="sw" d="${pth}"/>`;
   for (let k = 0; k <= K; k += 2) s += `<circle class="swp" cx="${sx(k)}" cy="${sy(held[k])}" r="2.6"/><text class="num" x="${sx(k)}" y="${sy(held[k]) - 6}" text-anchor="middle">${held[k]}</text><text x="${sx(k)}" y="58" text-anchor="middle">${k ? '−' + k : 'as drawn'}</text>`;
   $('swing').innerHTML = s;
+  const u0 = Math.max(0, T.P[0]) / ideal, vv = T.D[0] + T.R[0];
+  $('left').textContent = u0 < 0.005 ? 'Nothing left to assign.' : `Left to assign: ${u0.toFixed(2)} districts' worth at ${vv > 0.5 ? (100 * T.D[0] / vv).toFixed(1) + '% Dem' : 'n/a'}`;
+  }
+  if ($('drawer').hidden) return;
   // selected district
   const d = S.cur, p = T.P[d], v = T.D[d] + T.R[d], sh = v > 0.5 ? T.D[d] / v : NaN, diff = p - ideal, mx = 1.25 * ideal, px = x => 10 + Math.min(1, x / mx) * (MW - 20);
   const inTol = Math.abs(diff) <= tol * ideal;
@@ -294,8 +300,25 @@ function renderMonitor(ideal, tol) {
   $('curpopt').textContent = p < 0.5 ? 'empty' : `${fmt(p)} · ${inTol ? 'within limit' : fmt(Math.abs(diff)) + (diff < 0 ? ' short' : ' over')}`;
   $('cursh').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="waste" x="${XS(0.35)}" y="5" width="${XS(0.5) - XS(0.35)}" height="8"/><line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="1" y2="17"/><line class="flr" x1="${XS(floor)}" x2="${XS(floor)}" y1="1" y2="17"/>` + (isNaN(sh) ? '' : `<circle class="dot cur" cx="${XS(sh)}" cy="9" r="4.6" style="stroke:${color(d)}"/>`);
   $('cursht').textContent = isNaN(sh) ? 'no votes yet' : `${(100 * sh).toFixed(1)}% Dem · ${sh >= floor ? 'at floor' : (100 * (floor - sh)).toFixed(1) + ' under floor'}`;
-  const u = Math.max(0, T.P[0]) / ideal, v0 = T.D[0] + T.R[0];
-  $('left').textContent = u < 0.005 ? 'Nothing left to assign.' : `Left to assign: ${u.toFixed(2)} districts' worth at ${v0 > 0.5 ? (100 * T.D[0] / v0).toFixed(1) + '% Dem' : 'n/a'}`;
+  $('dpop').textContent = p < 0.5 ? 'Empty' : `${fmt(p)} · ${diff >= 0 ? '+' : '−'}${(100 * Math.abs(diff) / ideal).toFixed(2)}%`;
+  $('dshare').textContent = isNaN(sh) ? 'No votes' : (100 * sh).toFixed(1) + '%'; $('delec').textContent = $('elec').selectedOptions[0] ? $('elec').selectedOptions[0].textContent.replace(/ · [\d.]+%$/, '') : '';
+  $('dlock').checked = !!S.locked[d]; if (!S.painting) scheduleDrawer();
+}
+let drT = 0;
+function scheduleDrawer() { clearTimeout(drT); drT = setTimeout(drawDrawer, 120); }
+// The share of each precinct that lies in district d: 1 if whole, else the weight of its blocks in d.
+function drawDrawer() {
+  if ($('drawer').hidden || !S.ready) return; const d = S.cur, E = U.elections, nE = E.length, eD0 = E.map(e => COL[e + '_D']), eR0 = E.map(e => COL[e + '_R']), sD = new Float64Array(nE), sR = new Float64Array(nE), cp = new Map(); let nSplit = 0, nUnits = 0;
+  for (let i = 0; i < NB; i++) { const a = S.asg[i]; let f = 0, pp = 0;
+    if (a === d) { f = 1; pp = pop[i]; } else if (a === SPLIT) { const v = S.ov.get(i), s = bStart[i]; let wt = 0, all = 0; for (let k = 0; k < v.length; k++) { const w = BW ? BW[s + k] : bpop[s + k]; all += w; if (v[k] === d) { wt += w; pp += bpop[s + k]; } } if (!wt && !pp) continue; f = all > 0 ? wt / all : 0; nSplit++; } else continue;
+    nUnits++; for (let e = 0; e < nE; e++) { sD[e] += f * eD0[e][i]; sR[e] += f * eR0[e][i]; } const c = U.county[i]; cp.set(c, (cp.get(c) || 0) + pp); }
+  let h = '', grp = null; for (let e = 0; e < nE; e++) { const m = EMETA[E[e]], g = m ? m.group : 'Composites', name = m ? m.label : (CFG.electionLabels || {})[E[e]] || E[e], v = sD[e] + sR[e], sh = v > 0.5 ? sD[e] / v : NaN;
+    if (g !== grp) { grp = g; h += `<div class="egrp">${g}</div>`; }
+    h += `<div class="erow${E[e] === S.elec ? ' cur' : ''}"><span>${name}</span><span class="fig">${isNaN(sh) ? '' : (100 * sh).toFixed(1) + '%'}</span><span class="axis">${isNaN(sh) ? '' : `<i style="left:${(100 * Math.min(1, Math.max(0, (sh - 0.35) / 0.3))).toFixed(1)}%"></i>`}</span></div>`; }
+  $('dels').innerHTML = h;
+  const tot = T.P[d] || 1, cs = [...cp].filter(x => x[1] > 0.5).sort((x, y) => y[1] - x[1]); $('dctyn').textContent = cs.length ? `(${cs.length})` : '';
+  $('dcty').innerHTML = cs.slice(0, 40).map(([c, p]) => `<div class="crow"><span>${U.counties[c]}</span><span class="fig">${fmt(p)}</span><span class="fig">${(100 * p / tot).toFixed(0)}%</span></div>`).join('') || '<div class="cap">No precincts yet.</div>';
+  $('dshape').textContent = `${fmt(nUnits)} precincts · ${nSplit} split · ${pieces[d] > 1 ? pieces[d] + ' pieces' : 'one piece'}`;
 }
 function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); }
 function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
@@ -599,7 +622,7 @@ async function restyle() {
   map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
 }
 async function setTheme(th) {
-  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Light mode' : 'Dark mode';
+  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Light mode' : 'Dark mode'; if (S.ready) { buildTable(); schedule(); }
   try { localStorage.setItem('txpainter.theme', th); } catch (e) {}
   await restyle();
 }
@@ -608,7 +631,7 @@ async function start() {
   const { style, base } = await loadStyle();
   PM = new pmtiles.PMTiles(CFG.blockTiles || url('blocks.pmtiles')); const proto = new pmtiles.Protocol(); proto.add(PM); maplibregl.addProtocol('pmtiles', proto.tile);
   map = new maplibregl.Map({ container: 'map', style, bounds: [[-106.8, 25.7], [-93.4, 36.7]], dragRotate: false, boxZoom: false, doubleClickZoom: false, pitchWithRotate: false, attributionControl: { compact: true } });
-  window.painter = { get bbox() { return bbox; }, pieceOf, blockAdj, S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
+  window.painter = { get bbox() { return bbox; }, redraw: () => { allDirty = true; schedule(); }, pieceOf, blockAdj, S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', async () => {
@@ -651,6 +674,7 @@ for (const id of ['op', 'oplean', 'opline']) $(id).oninput = () => setView(S.vie
 for (const id of ['leanmode', 'mult']) $(id).onchange = () => setView(S.view);
 $('unit').onchange = () => exitFocus();
 $('tb').onclick = e => { if (e.target.classList.contains('lk')) { S.locked[+e.target.dataset.d] = e.target.checked ? 1 : 0; autosave(); return; } const r = e.target.closest('tr'); if (r) select(+r.dataset.d); };
+$('tb').ondblclick = e => { if (e.target.closest('tr') && !e.target.classList.contains('lk')) setDrawer(true); };
 $('lkall').onclick = () => { let any = false; for (let d = 1; d <= S.n; d++) if (S.locked[d]) any = true; for (let d = 1; d <= S.n; d++) S.locked[d] = any ? 0 : 1; document.querySelectorAll('.lk').forEach(c => { c.checked = !any; }); autosave(); };
 $('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); schedule(); refreshMargin(true); autosave(); };
 $('elec').onchange = e => { S.elec = e.target.value; bindColumns(); recount(); if (S.ready) applyLean(); schedule(); refreshMargin(true); autosave(); };
@@ -663,19 +687,24 @@ $('nd').onchange = e => {
 };
 $('undo').onclick = undo; $('redo').onclick = redo;
 $('recon').onclick = () => exitFocus();
-try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; if (localStorage.getItem('txpainter.mon') === 'closed') $('mon').classList.add('closed'); } catch (e) {}
+try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
-$('montog').onclick = () => { const c = $('mon').classList.toggle('closed'); $('montog').textContent = c ? 'Show' : 'Hide'; try { localStorage.setItem('txpainter.mon', c ? 'closed' : 'open'); } catch (e) {} allDirty = true; schedule(); };
-$('montog').textContent = $('mon').classList.contains('closed') ? 'Show' : 'Hide';
+$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (g) findNext(g.dataset.find); };
+// district drawer
+const setDrawer = open => { $('drawer').hidden = !open; $('drawtog').classList.toggle('on', open); try { localStorage.setItem('usaredraw.drawer', open ? '1' : '0'); } catch (e) {} allDirty = true; schedule(); if (map) setTimeout(() => map.resize(), 0); };
+$('drawtog').onclick = () => setDrawer($('drawer').hidden); $('dclose').onclick = () => setDrawer(false);
+$('dprev').onclick = () => select(S.cur > 1 ? S.cur - 1 : S.n); $('dnext').onclick = () => select(S.cur < S.n ? S.cur + 1 : 1);
+$('dlock').onchange = e => { S.locked[S.cur] = e.target.checked ? 1 : 0; const c = document.querySelector(`.lk[data-d="${S.cur}"]`); if (c) c.checked = e.target.checked; autosave(); };
+try { if (localStorage.getItem('usaredraw.drawer') === '1') { $('drawer').hidden = false; $('drawtog').classList.add('on'); } } catch (e) {}
+if (window.ResizeObserver) new ResizeObserver(() => { if (map) map.resize(); }).observe($('map'));
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
 $('theme').textContent = THEME === 'dark' ? 'Light mode' : 'Dark mode';
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 $('base').value = BASE;
 $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };
 let clrArm = 0;
-$('findnc').onclick = () => findNext('nc'); $('findun').onclick = () => findNext('un');
-$('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; setTimeout(() => { e.target.textContent = 'Clear all'; }, 4000); return; }
-  clrArm = 0; e.target.textContent = 'Clear all'; exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; S.redo = []; if (S.ready) applyAll(); autosave(); };
+$('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; e.target.classList.add('armed'); setTimeout(() => { e.target.textContent = 'Clear all'; e.target.classList.remove('armed'); }, 4000); return; }
+  clrArm = 0; e.target.textContent = 'Clear all'; e.target.classList.remove('armed'); exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; S.redo = []; if (S.ready) applyAll(); autosave(); };
 $('imp').onclick = () => $('impf').click();
 $('impf').onchange = e => { const f = e.target.files[0]; if (!f) return; msg('Reading ' + f.name); f.text().then(text => worker.postMessage({ type: 'import', text })); e.target.value = ''; };
 $('exp').onclick = () => { msg('Building export'); worker.postMessage({ type: 'export', asg: S.asg.slice(), ov: ovList() }); };
