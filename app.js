@@ -210,7 +210,7 @@ function goalSet() {
 //   Small      r < 1 otherwise: the county stays whole inside one district.
 //   Surplus    r > 1 otherwise: floor(r) districts wholly inside, and the surplus goes to one district shared with a neighbour.
 // The mode reports population and county-line facts only. It never looks at votes.
-const SMALL = 0, EXACT = 1, SURPLUS = 2, HOUSE = { on: false, v: 0.05, cpop: null, cls: null, need: null, st: null, V: 0, dist: null };
+const SMALL = 0, EXACT = 1, SURPLUS = 2, HOUSE = { on: false, v: 0.05, cpop: null, cls: null, need: null, st: null, V: 0, dist: null, cadj: null, boxed: null };
 try { HOUSE.on = localStorage.getItem('usaredraw.house') === '1'; const hv = +localStorage.getItem('usaredraw.housev'); if (hv > 0) HOUSE.v = hv; } catch (e) {}
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function houseClassify() {
@@ -218,6 +218,22 @@ function houseClassify() {
   for (let i = 0; i < NB; i++) HOUSE.cpop[U.county[i]] += pop[i];
   for (let k = 0; k < nC; k++) { const r = HOUSE.cpop[k] / I, lo = Math.max(1, Math.ceil(r / (1 + v) - 1e-9)), hi = Math.floor(r / (1 - v) + 1e-9);
     if (lo <= hi) { HOUSE.cls[k] = EXACT; HOUSE.need[k] = lo; } else if (r < 1) { HOUSE.cls[k] = SMALL; HOUSE.need[k] = 0; } else { HOUSE.cls[k] = SURPLUS; HOUSE.need[k] = Math.floor(r); } }
+  const adj = HOUSE.cadj = Array.from({ length: nC }, () => new Set()), ne = edges.length / 2;
+  for (let e = 0; e < ne; e++) { const a = U.county[edges[2 * e]], b = U.county[edges[2 * e + 1]]; if (a !== b) { adj[a].add(b); adj[b].add(a); } }
+  HOUSE.boxed = new Array(nC).fill(null); for (let k = 0; k < nC; k++) if (HOUSE.cls[k] === SMALL) HOUSE.boxed[k] = houseBoxed(k, I, v);
+}
+// A small county is boxed in when no group of whole small counties around it, with or without a surplus county's
+// leftover, can make a legal district. Then one neighbour has to give up a piece. Returns null when a whole-county
+// grouping exists (or the search runs out, which is treated as "not shown to be boxed"), else the people it needs
+// and which exact-fit neighbours could give them and still fill their own districts.
+function houseBoxed(k, I, v) {
+  const lo = I * (1 - v), hi = I * (1 + v), cp = HOUSE.cpop, cls = HOUSE.cls, need = HOUSE.need, adj = HOUSE.cadj, seen = new Set(); let budget = 6000, ok = false;
+  const fits = (set, P) => { if (P >= lo) return true; for (const c of set) for (const n of adj[c]) if (cls[n] === SURPLUS) { const smin = Math.max(1, cp[n] - need[n] * hi), smax = cp[n] - need[n] * lo; if (smax >= lo - P && smin <= hi - P) return true; } return false; };
+  const go = (set, P) => { if (ok || budget-- <= 0) return; const key = [...set].sort((a, b) => a - b).join(','); if (seen.has(key)) return; seen.add(key); if (fits(set, P)) { ok = true; return; }
+    for (const c of set) for (const n of adj[c]) if (cls[n] === SMALL && !set.has(n) && P + cp[n] <= hi) { set.add(n); go(set, P + cp[n]); set.delete(n); if (ok) return; } };
+  go(new Set([k]), cp[k]); if (ok || budget <= 0) return null;
+  const donors = [...adj[k]].filter(n => cls[n] === EXACT && cp[n] - need[n] * lo >= lo - cp[k]);
+  return { lo: lo - cp[k], hi: hi - cp[k], donors };
 }
 // County by district populations, then each county's count of districts touching it, wholly inside it and crossing its line.
 function houseTally(announce) {
@@ -227,21 +243,31 @@ function houseTally(announce) {
   for (let i = 0; i < NB; i++) { const a = S.asg[i], k = U.county[i]; if (a !== SPLIT) add(k, a, pop[i]); else { const v = S.ov.get(i), s = bStart[i]; for (let x = 0; x < v.length; x++) add(k, v[x], bpop[s + x]); } }
   const st = new Array(nC), old = HOUSE.st; let V = 0, news = '';
   for (let k = 0; k < nC; k++) { const touching = [...cd[k].keys()], crossing = touching.filter(d => dist.get(d).size > 1), inside = touching.length - crossing.length, cls = HOUSE.cls[k], need = HOUSE.need[k], done = un[k] < 0.5 && touching.length > 0;
-    let n = 0, why = '';
+    let n = 0, why = '', forced = null;
     const nm = U.counties[k] + ' County';
     if (cls === SMALL) { n = Math.max(0, touching.length - 1); if (n) why = `${nm} is too small for a district and must stay whole in one; it is in ${touching.length}.`; }
-    else if (cls === EXACT) { n = crossing.length + (done ? Math.max(0, need - inside) : 0); if (crossing.length) why = `${nm} fits ${plural(need, 'whole district')}, so nothing may cross its line; ${plural(crossing.length, 'district')} (${crossing.join(', ')}) cross${crossing.length === 1 ? 'es' : ''} it.`; else if (n) why = `${nm} must hold ${plural(need, 'whole district')}; it has ${inside}.`; }
+    else if (cls === EXACT && crossing.length === 1 && (forced = houseForced(k, crossing[0], dist)) && forced.ok) { n = done ? Math.max(0, need - inside) : 0; if (n) why = `${nm} must hold ${plural(need, 'whole district')}; it has ${inside}.`; }
+    else if (cls === EXACT) { n = crossing.length + (done ? Math.max(0, need - inside) : 0); if (forced) why = `${nm} gives ${fmt(forced.taken)} to District ${forced.d} for boxed-in ${U.counties[forced.j]}, which leaves its ${plural(need, 'district')} under the minimum.`; else if (crossing.length) why = `${nm} fits ${plural(need, 'whole district')}, so nothing may cross its line; ${plural(crossing.length, 'district')} (${crossing.join(', ')}) cross${crossing.length === 1 ? 'es' : ''} it.`; else if (n) why = `${nm} must hold ${plural(need, 'whole district')}; it has ${inside}.`; }
     else { const extra = Math.max(0, crossing.length - 1), short = done ? Math.max(0, need - inside) : 0; n = extra + short; if (extra) why = `${nm}'s surplus may go to one district shared with a neighbour; ${crossing.length} districts (${crossing.join(', ')}) cross its line.`; else if (short) why = `${nm} is owed ${plural(need, 'district')} wholly inside it; it has ${inside}.`; }
-    st[k] = { touching, crossing, inside, un: un[k], n, why }; V += n;
+    st[k] = { touching, crossing, inside, un: un[k], n, why, forced: forced && forced.ok ? forced : null }; V += n;
     if (announce && old && n > old[k].n && !news) news = why; }
   HOUSE.st = st; HOUSE.V = V; HOUSE.dist = dist;
   if (news) msg('County rule: ' + news, 9000);
   drawHousePanel();
 }
+// District d crosses exact-fit county k. That is a forced cut, and allowed, when d also holds a boxed-in small county
+// next to k and what is left of k still fills its districts.
+function houseForced(k, d, dist) {
+  const m = dist.get(d), I = T.total / S.n; let j = -1; for (const c of m.keys()) if (c !== k && HOUSE.boxed[c] && HOUSE.cadj[k].has(c)) { j = c; break; }
+  if (j < 0) return null; const taken = m.get(k); return { d, j, taken, ok: HOUSE.cpop[k] - taken >= HOUSE.need[k] * I * (1 - HOUSE.v) - 0.5 };
+}
 // One or two lines on a county: what the rule asks of it and where it stands.
 function houseText(k) {
   const I = T.total / S.n, p = HOUSE.cpop[k], r = p / I, cls = HOUSE.cls[k], need = HOUSE.need[k], s = HOUSE.st && HOUSE.st[k]; let ask, now = '';
-  if (cls === SMALL) ask = `Small county, ${r.toFixed(2)} of a district: keep it whole in one district.`;
+  const bx = HOUSE.boxed[k], names = a => a.map(c => U.counties[c]).join(a.length === 2 ? ' or ' : ', ');
+  if (cls === SMALL && bx) ask = `Small county, ${r.toFixed(2)} of a district, and boxed in: no group of whole counties around it makes a legal district. Keep it whole and take ${fmt(bx.lo)} to ${fmt(bx.hi)} people from one neighbour${bx.donors.length ? ' (' + names(bx.donors) + ' can spare them)' : ''}.`;
+  else if (cls === SMALL) ask = `Small county, ${r.toFixed(2)} of a district: keep it whole in one district.`;
+  else if (cls === EXACT && s && s.forced) { const each = (p - s.forced.taken) / need; ask = `Exact fit giving ${fmt(s.forced.taken)} to District ${s.forced.d} because ${U.counties[s.forced.j]} is boxed in (permitted): ${plural(need, 'whole district')} of ${fmt(each)} from what is left.`; }
   else if (cls === EXACT) { const each = p / need; ask = `Exact fit: ${plural(need, 'whole district')} of ${fmt(each)} (${each >= I ? '+' : '−'}${(100 * Math.abs(each / I - 1)).toFixed(2)}% of ideal), and nothing crosses the county line.`; }
   else { const sur = p - need * I; ask = `Surplus county, ${r.toFixed(2)} districts: ${plural(need, 'district')} wholly inside, and about ${fmt(sur)} left over for one district shared with a neighbour.`; }
   if (s && s.touching.length) { if (cls === SMALL) now = s.touching.length === 1 ? `Whole in District ${s.touching[0]}${s.un > 0.5 ? ' so far' : ''}.` : `In ${s.touching.length} districts.`;
@@ -255,7 +281,7 @@ function houseDistrict(d) {
   if (ks.length === 1) return `Wholly inside ${U.counties[ks[0]]} County.`;
   const out = []; for (const k of ks) { const cls = HOUSE.cls[k], s = HOUSE.st[k], nm = U.counties[k];
     if (cls === SMALL) out.push(s.touching.length === 1 ? `${nm} whole` : `${nm} split (breaks the rule)`);
-    else if (cls === EXACT) out.push(`${nm} is an exact fit and may not be crossed (breaks the rule)`);
+    else if (cls === EXACT) out.push(s.forced && s.forced.d === d ? `${nm} gives a piece because ${U.counties[s.forced.j]} is boxed in (permitted)` : `${nm} is an exact fit and may not be crossed (breaks the rule)`);
     else out.push(s.crossing.length === 1 ? `${nm}'s surplus (permitted)` : `${nm} is crossed by ${s.crossing.length} districts (breaks the rule)`); }
   return 'Crosses county lines: ' + out.join('; ') + '.';
 }
@@ -263,7 +289,7 @@ function houseDistrict(d) {
 // aims for that county's own figure (county population / its districts), not the statewide ideal.
 function targetOf(d, ideal) {
   if (HOUSE.on && HOUSE.dist && HOUSE.cls) { const m = HOUSE.dist.get(d); if (m) { let k = -1, b = 0; for (const [c, p] of m) if (p > b) { b = p; k = c; }
-    if (k >= 0 && HOUSE.cls[k] === EXACT) return { t: HOUSE.cpop[k] / HOUSE.need[k], k }; } }
+    if (k >= 0 && HOUSE.cls[k] === EXACT) { const f = HOUSE.st && HOUSE.st[k] && HOUSE.st[k].forced; if (!f) return { t: HOUSE.cpop[k] / HOUSE.need[k], k }; if (f.d !== d) return { t: (HOUSE.cpop[k] - f.taken) / HOUSE.need[k], k }; } } }
   return { t: ideal, k: -1 };
 }
 function drawHousePanel() {
@@ -274,6 +300,10 @@ function drawHousePanel() {
   let h = `<div class="counts"><span><b>${c[SMALL]}</b> small</span><span><b>${c[EXACT]}</b> exact fit</span><span><b>${c[SURPLUS]}</b> surplus</span><span>ideal <b>${fmt(T.total / S.n)}</b></span></div>`;
   h += `<div class="heading" style="margin-top:8px">${HOUSE.V ? plural(HOUSE.V, 'violation') + ' in ' + plural(bad.length, 'county').replace('countys', 'counties') : 'No violations so far'}</div>`;
   h += bad.map(k => `<div class="hv" data-k="${k}" title="Jump to ${U.counties[k]} County"><b>${U.counties[k]}</b> ${HOUSE.st[k].why.replace(U.counties[k] + ' County', '').replace(/^'s /, 'Its ').replace(/^ /, '')}</div>`).join('');
+  const fc = []; for (let k = 0; k < HOUSE.st.length; k++) if (HOUSE.st[k].forced) fc.push(k);
+  if (fc.length) h += `<div class="cap" style="margin-top:8px">Forced cuts, not counted: ` + fc.map(k => `${U.counties[k]} to District ${HOUSE.st[k].forced.d} for ${U.counties[HOUSE.st[k].forced.j]}`).join('; ') + '.</div>';
+  const bx = []; for (let k = 0; k < HOUSE.boxed.length; k++) if (HOUSE.boxed[k]) bx.push(U.counties[k]);
+  if (bx.length) h += `<div class="cap" style="margin-top:6px">Boxed-in small counties: ${bx.sort().join(', ')}.</div>`;
   el.innerHTML = h;
 }
 function jumpCounty(k) {

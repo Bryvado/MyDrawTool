@@ -88,6 +88,13 @@ With I the ideal district, v the legal variation (5% by default) and r a county'
 A district mostly inside an exact-fit county is measured against that county's own figure, not the state ideal: the Dev
 column and the drawer both use it, and a district more than 1% off it is flagged even when it is legal statewide.
 
+**Forced cuts.** A small county is boxed in when no group of whole small counties around it, with or without a surplus
+county's leftover, can make a legal district (Rockwall on the 2025 estimate: Collin, Dallas and Kaufman are exact fits
+and Rockwall plus Hunt is too big). Its hover box says how many people it needs and which neighbours can spare them.
+One district may then take that piece from an exact-fit neighbour without counting as a violation, as long as what is
+left of the neighbour still fills its districts, and the neighbour's districts are measured against what is left. The
+test looks only at the county's own surroundings, not at whether the rest of the state still works out.
+
 As you draw, the hover box says which kind of county you are in, what it needs and where it stands. A stroke that
 breaks the rule shows a message naming the county and the reason. The status strip counts violations and jumps to the
 next one, the panel lists them, and the district drawer says whether a district is wholly inside a county, is a
