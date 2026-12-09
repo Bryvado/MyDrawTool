@@ -119,7 +119,7 @@ function drawLabels() {
     for (let d = 1; d < n; d++) if (best[d] >= 0) { const i = best[d]; feats.push({ type: 'Feature', properties: { n: String(d) }, geometry: { type: 'Point', coordinates: [(bbox[4 * i] + bbox[4 * i + 2]) / 2, (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2] } }); } }
   src.setData({ type: 'FeatureCollection', features: feats });
 }
-function countPieces() { scheduleLabels();
+function countPieces() { scheduleLabels(); checkFind();
   pieces.fill(0); const lists = []; for (let d = 0; d <= S.n; d++) lists.push([]);
   const sets = new Map();
   for (let i = 0; i < NB; i++) { const a = S.asg[i]; if (a === SPLIT) { const st = new Set(S.ov.get(i)); sets.set(i, st); for (const d of st) if (d && d <= S.n) lists[d].push(i); } else if (a && a <= S.n) lists[a].push(i); }
@@ -138,17 +138,24 @@ function groupsOf(d) {
   return out;
 }
 // Jump through problem spots one click at a time, as DRA does.
-const FIND = { nc: -1, un: -1 }; let findMark = null;
+const FIND = { nc: -1, un: -1 }; let findMark = null, findWhat = null;
+// Take the marker away once the spot it points at is fixed: the stray piece rejoined or reassigned, or the pocket filled.
+function checkFind() {
+  if (!findMark || !findWhat) return; const { kind, d, units } = findWhat; let open = false;
+  if (kind === 'un') open = units.some(i => unitHas(i, 0));
+  else { const left = units.filter(i => unitHas(i, d)); if (left.length) { const g = groupsOf(d); if (g.length > 1) { g.sort((p, q) => q.pop - p.pop || q.units.length - p.units.length); const main = new Set(g[0].units); open = left.some(i => !main.has(i)); } } }
+  if (!open) { findMark.remove(); findMark = null; findWhat = null; msg(''); }
+}
 function findNext(kind) {
   let list = [];
   if (kind === 'nc') { for (let d = 1; d <= S.n; d++) { const g = groupsOf(d); if (g.length < 2) continue; g.sort((p, q) => q.pop - p.pop || q.units.length - p.units.length); for (let k = 1; k < g.length; k++) list.push(g[k]); } }
   else { list = groupsOf(0); list.sort((p, q) => p.units.length - q.units.length || p.pop - q.pop); }
-  if (findMark) { findMark.remove(); findMark = null; }
+  if (findMark) { findMark.remove(); findMark = null; findWhat = null; }
   if (!list.length) { FIND[kind] = -1; msg(kind === 'nc' ? 'Every district is in one piece.' : 'Nothing is unassigned.', 3000); return; }
   const at = FIND[kind] = (FIND[kind] + 1) % list.length, g = list[at];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const i of g.units) { x0 = Math.min(x0, bbox[4 * i]); y0 = Math.min(y0, bbox[4 * i + 1]); x1 = Math.max(x1, bbox[4 * i + 2]); y1 = Math.max(y1, bbox[4 * i + 3]); }
   map.fitBounds([[x0, y0], [x1, y1]], { padding: 140, maxZoom: 14, duration: 500 });
-  const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map);
+  const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map); findWhat = { kind, d: g.d, units: g.units.slice() };
   const part = g.units.some(i => S.asg[i] === SPLIT) ? ', part at block level' : '', n = g.units.length;
   msg(`${kind === 'nc' ? 'District ' + g.d + ' stray piece' : 'Unassigned'} ${at + 1} of ${list.length} · ${fmt(n)} precinct${n > 1 ? 's' : ''}${part} · population ${fmt(g.pop)}`, 8000);
 }

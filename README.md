@@ -68,6 +68,10 @@ The Election menu lists the 2024-26 composite plus 26 contests from Dave's Redis
 offices from 2014 to 2024, U.S. House 2022 and 2024, and DRA's three composites. Each entry shows the statewide
 two-party Democratic share. Everything on screen is rescored when the election changes.
 
+2026 U.S. Senate and Governor are built by `build/elections2026.py`: the composite minus the two 2024 races gives the
+two 2026 races combined for every precinct, which is split with the precinct's own 2026 results from `Bryvado/Midterms`
+where it has them and its county's elsewhere, then scaled to each county's reported totals.
+
 These contests are stored per precinct (`data/elections.bin`). Inside a split precinct, a block gets the precinct's
 votes times its weight in `data/blk_weight.bin`, so both parties split in the same proportion, which is how DRA
 spreads precinct votes over blocks. Rebuild with `python build/elections.py election_data_TX.v08.csv`.
