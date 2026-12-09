@@ -25,7 +25,7 @@ The map sits between four docked edges, so nothing permanent covers it.
 - **Left rail:** the four tools, paint level, brush size and paint options.
 - **District drawer:** opens beside the rail from the District button or a double-click on a row. It shows the selected
   district's population and share bars, its Dem share on every election, its counties and its shape.
-- **Right edge:** the district list at full height.
+- **Right edge:** the district list at full height. The Districts button in the top bar hides and shows it.
 - **Bottom strip:** plan totals. Click "Unassigned" or "Not contiguous" to jump to the next one.
 
 Monitor, Map view, Plan, Paint options and Help are floating panels. Drag one by its title, resize it from its corner,

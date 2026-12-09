@@ -793,6 +793,9 @@ const setDrawer = open => { $('drawer').hidden = !open; $('drawtog').classList.t
 $('drawtog').onclick = () => setDrawer($('drawer').hidden); $('dclose').onclick = () => setDrawer(false);
 $('dprev').onclick = () => select(S.cur > 1 ? S.cur - 1 : S.n); $('dnext').onclick = () => select(S.cur < S.n ? S.cur + 1 : 1);
 $('dlock').onchange = e => { S.locked[S.cur] = e.target.checked ? 1 : 0; const c = document.querySelector(`.lk[data-d="${S.cur}"]`); if (c) c.checked = e.target.checked; autosave(); };
+const setSide = open => { $('side').hidden = !open; $('sidetog').classList.toggle('on', open); try { localStorage.setItem('usaredraw.side', open ? '1' : '0'); } catch (e) {} if (open) { allDirty = true; schedule(); } };
+$('sidetog').onclick = () => setSide($('side').hidden);
+try { if (localStorage.getItem('usaredraw.side') === '0') { $('side').hidden = true; $('sidetog').classList.remove('on'); } } catch (e) {}
 try { if (localStorage.getItem('usaredraw.drawer') === '1') { $('drawer').hidden = false; $('drawtog').classList.add('on'); } } catch (e) {}
 if (window.ResizeObserver) new ResizeObserver(() => { if (map) map.resize(); }).observe($('map'));
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
