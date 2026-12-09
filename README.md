@@ -85,6 +85,9 @@ With I the ideal district, v the legal variation (5% by default) and r a county'
 - **Surplus:** r above 1 otherwise. It gets floor(r) districts wholly inside it, and the surplus goes to one district
   shared with a neighbour.
 
+A district mostly inside an exact-fit county is measured against that county's own figure, not the state ideal: the Dev
+column and the drawer both use it, and a district more than 1% off it is flagged even when it is legal statewide.
+
 As you draw, the hover box says which kind of county you are in, what it needs and where it stands. A stroke that
 breaks the rule shows a message naming the county and the reason. The status strip counts violations and jumps to the
 next one, the panel lists them, and the district drawer says whether a district is wholly inside a county, is a

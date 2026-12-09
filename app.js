@@ -259,6 +259,13 @@ function houseDistrict(d) {
     else out.push(s.crossing.length === 1 ? `${nm}'s surplus (permitted)` : `${nm} is crossed by ${s.crossing.length} districts (breaks the rule)`); }
   return 'Crosses county lines: ' + out.join('; ') + '.';
 }
+// The population a district should aim for. In House mode a district whose people are mostly in an exact-fit county
+// aims for that county's own figure (county population / its districts), not the statewide ideal.
+function targetOf(d, ideal) {
+  if (HOUSE.on && HOUSE.dist && HOUSE.cls) { const m = HOUSE.dist.get(d); if (m) { let k = -1, b = 0; for (const [c, p] of m) if (p > b) { b = p; k = c; }
+    if (k >= 0 && HOUSE.cls[k] === EXACT) return { t: HOUSE.cpop[k] / HOUSE.need[k], k }; } }
+  return { t: ideal, k: -1 };
+}
 function drawHousePanel() {
   const el = $('hbody'); if (!el) return; $('house').checked = HOUSE.on; $('hvar').value = +(100 * HOUSE.v).toFixed(2);
   if (!HOUSE.on || !HOUSE.st) { el.innerHTML = '<div class="cap">Turn the rule on to check county lines as you draw. It sets 150 districts and reads population only, never votes.</div>'; return; }
@@ -374,9 +381,10 @@ function buildTable() {
   allDirty = true;
 }
 function drawRow(d, ideal, tol) {
-  const r = rows[d]; if (!r) return; const p = T.P[d], v = T.D[d] + T.R[d], dev = p / ideal - 1, has = p > 0.5;
+  const r = rows[d]; if (!r) return; const p = T.P[d], v = T.D[d] + T.R[d], tg = targetOf(d, ideal), dev = p / tg.t - 1, legal = p / ideal - 1, has = p > 0.5;
   r.pop.textContent = fmt(p); r.dev.textContent = has ? (dev >= 0 ? '+' : '') + (100 * dev).toFixed(2) + '%' : '';
-  r.dev.className = has && Math.abs(dev) > tol ? 'bad' : ''; r.dem.textContent = v > 0.5 ? (100 * T.D[d] / v).toFixed(1) + '%' : '';
+  r.dev.title = has && tg.k >= 0 ? `Against ${U.counties[tg.k]} County's figure of ${fmt(tg.t)} a district (${plural(HOUSE.need[tg.k], 'district')}). ${legal >= 0 ? '+' : '−'}${(100 * Math.abs(legal)).toFixed(2)}% of the state ideal.` : '';
+  r.dev.className = has && (Math.abs(legal) > tol || (tg.k >= 0 && Math.abs(dev) > 0.01)) ? 'bad' : ''; r.dem.textContent = v > 0.5 ? (100 * T.D[d] / v).toFixed(1) + '%' : '';
   r.pcs.textContent = pieces[d] > 1 ? pieces[d] : ''; r.pcs.className = pieces[d] > 1 ? 'bad' : '';
   r.tr.className = d === S.cur ? 'cur' : '';
 }
@@ -388,7 +396,7 @@ function render() {
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
     const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
   const un = Math.max(0, T.P[0]);
-  $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
+  $('sum').innerHTML = `<span${HOUSE.on ? ' title="Exact-fit counties use their own figure; the Dev column and the drawer follow it"' : ''}>${HOUSE.on ? 'State ideal' : 'Ideal'} <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
   goalCompute(); renderMonitor(ideal, tol);
 }
 // ---------- plan monitor (top-left of the map) ----------
@@ -424,14 +432,14 @@ function renderMonitor(ideal, tol) {
   }
   if ($('drawer').hidden) return;
   // selected district
-  const d = S.cur, p = T.P[d], v = T.D[d] + T.R[d], sh = v > 0.5 ? T.D[d] / v : NaN, diff = p - ideal, mx = 1.25 * ideal, px = x => 10 + Math.min(1, x / mx) * (MW - 20);
-  const inTol = Math.abs(diff) <= tol * ideal;
+  const d = S.cur, p = T.P[d], v = T.D[d] + T.R[d], sh = v > 0.5 ? T.D[d] / v : NaN, tg = targetOf(d, ideal), diff = p - tg.t, mx = 1.25 * ideal, px = x => 10 + Math.min(1, x / mx) * (MW - 20);
+  const inTol = tg.k >= 0 ? Math.abs(diff) <= 0.01 * tg.t && Math.abs(p - ideal) <= tol * ideal : Math.abs(diff) <= tol * ideal, tname = tg.k >= 0 ? ` of ${U.counties[tg.k]} County's ${fmt(tg.t)}` : '';
   $('curt').innerHTML = `<span class="sw" style="background:${color(d)}"></span>District ${d}`;
-  $('curpop').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="band" x="${px(ideal * (1 - tol))}" y="2" width="${Math.max(1.5, px(ideal * (1 + tol)) - px(ideal * (1 - tol)))}" height="14"/><rect class="bar${inTol ? ' ok' : ''}" x="10" y="6.5" width="${px(p) - 10}" height="5"/><line class="ref" x1="${px(ideal)}" x2="${px(ideal)}" y1="1" y2="17"/>`;
-  $('curpopt').textContent = p < 0.5 ? 'empty' : `${fmt(p)} · ${inTol ? 'within limit' : fmt(Math.abs(diff)) + (diff < 0 ? ' short' : ' over')}`;
+  $('curpop').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="band" x="${px(ideal * (1 - tol))}" y="2" width="${Math.max(1.5, px(ideal * (1 + tol)) - px(ideal * (1 - tol)))}" height="14"/><rect class="bar${inTol ? ' ok' : ''}" x="10" y="6.5" width="${px(p) - 10}" height="5"/><line class="ref" x1="${px(tg.t)}" x2="${px(tg.t)}" y1="1" y2="17"/>`;
+  $('curpopt').textContent = p < 0.5 ? 'empty' : `${fmt(p)} · ${inTol ? (tg.k >= 0 ? 'on' + tname : 'within limit') : fmt(Math.abs(diff)) + (diff < 0 ? ' short' : ' over') + tname}`;
   $('cursh').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="waste" x="${wx}" y="5" width="${ww}" height="8"/><line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="1" y2="17"/><line class="flr" x1="${PX(floor)}" x2="${PX(floor)}" y1="1" y2="17"/>` + (isNaN(sh) ? '' : `<circle class="dot cur" cx="${XS(sh)}" cy="9" r="4.6" style="stroke:${color(d)}"/>`);
   $('cursht').textContent = isNaN(sh) ? 'no votes yet' : `${(100 * own(sh)).toFixed(1)}% ${RP ? 'Rep' : 'Dem'} · ${own(sh) >= floor ? 'at floor' : (100 * (floor - own(sh))).toFixed(1) + ' under floor'}`;
-  $('dpop').textContent = p < 0.5 ? 'Empty' : `${fmt(p)} · ${diff >= 0 ? '+' : '−'}${(100 * Math.abs(diff) / ideal).toFixed(2)}%`;
+  $('dpop').textContent = p < 0.5 ? 'Empty' : `${fmt(p)} · ${diff >= 0 ? '+' : '−'}${(100 * Math.abs(diff) / tg.t).toFixed(2)}%`;
   $('dshare').textContent = isNaN(sh) ? 'No votes' : (100 * sh).toFixed(1) + '%'; $('delec').textContent = $('elec').selectedOptions[0] ? $('elec').selectedOptions[0].textContent.replace(/ · [\d.]+%$/, '') : '';
   $('dlock').checked = !!S.locked[d]; if (!S.painting) scheduleDrawer();
 }
