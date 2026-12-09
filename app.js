@@ -10,7 +10,7 @@ const fmt = n => Math.round(n).toLocaleString('en-US');
 const url = f => new URL(CFG.dataBase + f, location.href).href;
 const MAXD = 200, SPLIT = 65535, BLKZ = 12;
 
-const S = { n: 31, cur: 1, tool: 'paint', view: 'dist', basis: null, elec: null, asg: null, ov: new Map(), undo: [], stroke: null,
+const S = { n: 31, cur: 1, tool: 'paint', view: 'dist', basis: null, elec: null, asg: null, ov: new Map(), undo: [], redo: [], stroke: null,
   space: false, painting: false, ready: false, lastMs: 0, locked: new Uint8Array(MAXD + 1), strokeErase: false };
 let U, NB, NBLK, COL = {}, BCOL = {}, pop, eD, eR, bpop, bD, bR, bStart, bgeoid, area, bbox, blkBG, PM, edges, adjStart, adjNbr, adjEdge, edgeOn, disp, members, map, worker;
 const T = { P: new Float64Array(MAXD + 1), D: new Float64Array(MAXD + 1), R: new Float64Array(MAXD + 1), total: 0 };
@@ -442,15 +442,20 @@ function hover(pt) {
   const i = f[0].id - 1, v = eD[i] + eR[i], a = S.asg[i];
   h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · precinct ${U.names[i] || U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`;
 }
-function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.stroke.t = performance.now(); S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave(); }
-function undo() {
-  const s = S.undo.pop(); if (!s) return;
+function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.stroke.t = performance.now(); S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); S.redo = []; } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave(); }
+// Replaying a step in reverse records its own reverse, so undo and redo are the same operation on two stacks.
+function replay(from, to) {
+  if (S.painting) return; const s = from.pop(); if (!s) return;
+  S.stroke = [];
   for (let k = s.length - 1; k >= 0; k--) { const u = s[k];
     if (u.b !== undefined) setBlock(u.b, u.o);
     else if (u.ov) { setBG(u.i, u.ov[0]); const st = bStart[u.i]; for (let x = 0; x < u.ov.length; x++) if (u.ov[x] !== u.ov[0]) setBlock(st + x, u.ov[x]); }
     else setBG(u.i, u.o); }
+  const r = S.stroke; S.stroke = null; r.t = 0; to.push(r); if (to.length > 300) to.shift();
   countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave();
 }
+function undo() { replay(S.undo, S.redo); }
+function redo() { replay(S.redo, S.undo); }
 
 // ---------- saved plans (IndexedDB) ----------
 let dbp = null;
@@ -466,7 +471,7 @@ function loadSnapshot(p) {
   const ov = new Map(); for (const [i, v] of (p.ov || [])) { if (v.length !== bStart[i + 1] - bStart[i]) return false; ov.set(i, Uint16Array.from(v)); }
   for (let i = 0; i < NB; i++) if (p.asg[i] === SPLIT && !ov.has(i)) return false;
   S.n = p.n || 31; $('nd').value = S.n; if (U.populations.includes(p.basis)) S.basis = p.basis; if (U.elections.includes(p.elec)) S.elec = p.elec;
-  $('basis').value = S.basis; $('elec').value = S.elec; S.asg.set(p.asg); S.ov = ov; S.locked.fill(0); (p.locked || []).forEach((x, d) => { if (d <= MAXD) S.locked[d] = x ? 1 : 0; }); S.undo = []; if (S.cur > S.n) S.cur = 1; bindColumns(); buildTable(); return true;
+  $('basis').value = S.basis; $('elec').value = S.elec; S.asg.set(p.asg); S.ov = ov; S.locked.fill(0); (p.locked || []).forEach((x, d) => { if (d <= MAXD) S.locked[d] = x ? 1 : 0; }); S.undo = []; S.redo = []; if (S.cur > S.n) S.cur = 1; bindColumns(); buildTable(); return true;
 }
 
 // ---------- import / export ----------
@@ -476,7 +481,7 @@ function onWorker(e) {
     if (!m.lines) { msg('No block rows found in that file.', 6000); return; }
     if (m.max > S.n) { S.n = m.max; $('nd').value = S.n; buildTable(); }
     S.asg.set(m.asg); S.ov = new Map(); let o = 0; for (const i of m.split) { const len = bStart[i + 1] - bStart[i]; S.ov.set(i, m.data.slice(o, o + len)); o += len; }
-    exitFocus(true); S.undo = []; applyAll(); setView(S.view); autosave(); msg(`Imported ${fmt(m.lines)} ${m.kind} into ${m.max} districts.` + (m.miss ? ` ${fmt(m.miss)} rows did not match a block.` : ''), 6000);
+    exitFocus(true); S.undo = []; S.redo = []; applyAll(); setView(S.view); autosave(); msg(`Imported ${fmt(m.lines)} ${m.kind} into ${m.max} districts.` + (m.miss ? ` ${fmt(m.miss)} rows did not match a block.` : ''), 6000);
   } else if (m.type === 'exported') {
     const u = URL.createObjectURL(m.blob), a = document.createElement('a'); a.href = u; a.download = ($('pname').value.trim() || 'painter') + ' block assignments.csv';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); msg(`Exported ${fmt(m.rows)} blocks.`, 4000);
@@ -548,7 +553,7 @@ async function start() {
   // Double-click a precinct to open its blocks (with its neighbours if that option is on). The two clicks are undone first.
   map.on('dblclick', e => {
     if (!S.ready || S.space || S.tool === 'pan') return; const f = query(e.point, 0, 'bg-hit'); if (!f.length) return;
-    const now = performance.now(); for (let k = 0; k < 2 && S.undo.length && now - S.undo[S.undo.length - 1].t < 800; k++) undo();
+    const now = performance.now(); for (let k = 0; k < 2 && S.undo.length && now - S.undo[S.undo.length - 1].t < 800; k++) undo(); S.redo = [];
     const i = f[0].id - 1, units = [i]; if ($('nbr').checked) for (let k = adjStart[i]; k < adjStart[i + 1]; k++) units.push(adjNbr[k]);
     setFocus(units);
   });
@@ -571,9 +576,9 @@ $('nd').onchange = e => {
   const n = Math.max(1, Math.min(MAXD, Math.round(+e.target.value) || 31)); e.target.value = n; S.n = n;
   for (let i = 0; i < NB; i++) if (S.asg[i] !== SPLIT && S.asg[i] > n) S.asg[i] = 0;
   for (const [i, v] of [...S.ov]) { for (let k = 0; k < v.length; k++) if (v[k] > n) v[k] = 0; if (v.every(x => x === v[0])) { S.ov.delete(i); S.asg[i] = v[0]; } }
-  exitFocus(true); if (S.cur > n) S.cur = n; S.undo = []; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
+  exitFocus(true); if (S.cur > n) S.cur = n; S.undo = []; S.redo = []; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
 };
-$('undo').onclick = undo;
+$('undo').onclick = undo; $('redo').onclick = redo;
 $('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; if (localStorage.getItem('txpainter.mon') === 'closed') $('mon').classList.add('closed'); } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
@@ -587,7 +592,7 @@ $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('t
 let clrArm = 0;
 $('findnc').onclick = () => findNext('nc'); $('findun').onclick = () => findNext('un');
 $('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; setTimeout(() => { e.target.textContent = 'Clear all'; }, 4000); return; }
-  clrArm = 0; e.target.textContent = 'Clear all'; exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; if (S.ready) applyAll(); autosave(); };
+  clrArm = 0; e.target.textContent = 'Clear all'; exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; S.redo = []; if (S.ready) applyAll(); autosave(); };
 $('imp').onclick = () => $('impf').click();
 $('impf').onchange = e => { const f = e.target.files[0]; if (!f) return; msg('Reading ' + f.name); f.text().then(text => worker.postMessage({ type: 'import', text })); e.target.value = ''; };
 $('exp').onclick = () => { msg('Building export'); worker.postMessage({ type: 'export', asg: S.asg.slice(), ov: ovList() }); };
@@ -598,6 +603,7 @@ window.addEventListener('keydown', e => {
   if (['INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'range') return;
   if (e.code === 'Space') { S.space = true; e.preventDefault(); }
   else if (e.key === 'Escape') exitFocus();
+  else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === '[') $('brush').value = Math.max(0, +$('brush').value - 4);
   else if (e.key === ']') $('brush').value = Math.min(60, +$('brush').value + 4);
