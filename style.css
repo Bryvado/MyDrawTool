@@ -88,7 +88,7 @@ tbody tr.cur:hover td{background:var(--selected)}
 #sum .go.ok b{color:var(--ok)}
 #hover,#msg{position:absolute;left:var(--space-5);background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:var(--radius-md);padding:var(--space-3) var(--space-5);font-size:13px;z-index:2;box-shadow:var(--shadow-float)}
 #hover{bottom:var(--space-5);pointer-events:none;min-width:240px}
-#msg{bottom:64px;left:50%;transform:translateX(-50%);display:none;max-width:70%}
+#msg{top:var(--space-5);left:50%;transform:translateX(-50%);display:none;max-width:60%}
 #sel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #sel rect,#sel polygon{fill:rgba(128,128,128,.2);stroke:var(--ink);stroke-width:1.2;stroke-dasharray:4 3}
 #recon{position:absolute;display:none;z-index:1000;background:var(--blue);color:var(--on-blue);border-color:var(--blue);box-shadow:var(--shadow-float);white-space:nowrap}
@@ -127,3 +127,9 @@ path.sw{fill:none;stroke:var(--ink);stroke-width:1.6}
 .findmark{width:46px;height:46px;border-radius:50%;border:3px solid var(--blue);box-shadow:0 0 0 2px var(--surface);pointer-events:none;animation:findpulse 1.1s ease-out infinite}
 @keyframes findpulse{from{scale:.5;opacity:1}to{scale:1.3;opacity:.15}}
 @media (prefers-reduced-motion:reduce){.findmark{animation:none}}
+
+.hrule{display:block;max-width:420px;white-space:normal;font-size:12px;line-height:16px;color:var(--ink-soft);margin-top:2px}
+.hrule.bad{color:var(--warn);font-weight:500}
+.hv{font-size:13px;line-height:18px;padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);cursor:pointer;border-bottom:1px solid var(--rule)}
+.hv:hover{background:var(--hover)}
+#dhouse{font-size:13px;line-height:18px}

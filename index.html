@@ -19,6 +19,7 @@
     <span class="grow"></span>
     <button id="undo" title="Ctrl+Z">Undo</button>
     <button id="redo" title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
+    <button data-win="w-rule">County rule</button>
     <button data-win="mon">Monitor</button>
     <button data-win="w-view">Map view</button>
     <button data-win="w-help">Help</button>
@@ -54,6 +55,7 @@
       <details open><summary>Every election</summary><div id="dels"></div><div class="cap">Dot shows Dem share on a 35% to 65% axis; the tick is 50%.</div></details>
       <details><summary>Counties <span id="dctyn" class="cap"></span></summary><div id="dcty"></div></details>
       <details><summary>Shape</summary><div id="dshape" class="val"></div></details>
+      <details open id="dhousew" hidden><summary>County rule</summary><div id="dhouse"></div></details>
     </div>
   </aside>
 
@@ -101,6 +103,12 @@
   <div class="cap">Dem share</div>
   <div class="ramp"><i style="background:var(--rep-4)"></i><i style="background:var(--rep-3)"></i><i style="background:var(--rep-2)"></i><i style="background:var(--rep-1)"></i><i style="background:var(--mid)"></i><i style="background:var(--dem-1)"></i><i style="background:var(--dem-2)"></i><i style="background:var(--dem-3)"></i><i style="background:var(--dem-4)"></i></div>
   <div class="ticks cap"><span>15%</span><span>50%</span><span>85%</span></div>
+</section>
+
+<section class="win" id="w-rule" data-title="Texas House county rule" data-w="360" hidden>
+  <div class="row"><label><input id="house" type="checkbox"> Texas House mode</label><span class="grow"></span><label for="hvar" class="lab">Legal variation ±%</label><input id="hvar" type="number" min="0.5" max="20" step="0.5" value="5"></div>
+  <div id="hbody"></div>
+  <div class="cap">Tex. Const. art. III, s. 26, as read in Smith v. Craddick (1971) and Clements v. Valles (1981). A drawing aid, not legal advice.</div>
 </section>
 
 <section class="win" id="w-opt" data-title="Paint options" data-w="250" hidden>

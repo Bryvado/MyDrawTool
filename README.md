@@ -61,6 +61,25 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Texas House mode
+
+The County rule panel turns on a check of the Texas House county-line rule (Tex. Const. art. III, s. 26, as read in
+Smith v. Craddick, 1971, and Clements v. Valles, 1981). It sets 150 districts and reads population only, never votes.
+
+With I the ideal district, v the legal variation (5% by default) and r a county's population divided by I:
+
+- **Exact fit:** some whole number N has N(1-v) <= r <= N(1+v). The county is N whole districts of its population
+  divided by N each, and nothing crosses its line.
+- **Small:** r below 1 otherwise. The county stays whole inside one district.
+- **Surplus:** r above 1 otherwise. It gets floor(r) districts wholly inside it, and the surplus goes to one district
+  shared with a neighbour.
+
+As you draw, the hover box says which kind of county you are in, what it needs and where it stands. A stroke that
+breaks the rule shows a message naming the county and the reason. The status strip counts violations and jumps to the
+next one, the panel lists them, and the district drawer says whether a district is wholly inside a county, is a
+permitted shared district, or crosses a line it may not. A county that is not fully drawn is not yet counted as
+short of its whole districts. This is a drawing aid, not legal advice.
+
 ## Elections
 
 The Election menu lists the 2024-26 composite plus 26 contests from Dave's Redistricting's public precinct data

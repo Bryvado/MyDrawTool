@@ -119,7 +119,7 @@ function drawLabels() {
     for (let d = 1; d < n; d++) if (best[d] >= 0) { const i = best[d]; feats.push({ type: 'Feature', properties: { n: String(d) }, geometry: { type: 'Point', coordinates: [(bbox[4 * i] + bbox[4 * i + 2]) / 2, (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2] } }); } }
   src.setData({ type: 'FeatureCollection', features: feats });
 }
-function countPieces() { scheduleLabels(); checkFind();
+function countPieces() { scheduleLabels(); houseTally(S.ready && !!HOUSE.st); checkFind();
   pieces.fill(0); const lists = []; for (let d = 0; d <= S.n; d++) lists.push([]);
   const sets = new Map();
   for (let i = 0; i < NB; i++) { const a = S.asg[i]; if (a === SPLIT) { const st = new Set(S.ov.get(i)); sets.set(i, st); for (const d of st) if (d && d <= S.n) lists[d].push(i); } else if (a && a <= S.n) lists[a].push(i); }
@@ -142,7 +142,8 @@ const FIND = { nc: -1, un: -1 }; let findMark = null, findWhat = null;
 // Take the marker away once the spot it points at is fixed: the stray piece rejoined or reassigned, or the pocket filled.
 function checkFind() {
   if (!findMark || !findWhat) return; const { kind, d, units } = findWhat; let open = false;
-  if (kind === 'un') open = units.some(i => unitHas(i, 0));
+  if (kind === 'cr') open = !!(HOUSE.on && HOUSE.st && HOUSE.st[findWhat.k].n);
+  else if (kind === 'un') open = units.some(i => unitHas(i, 0));
   else { const left = units.filter(i => unitHas(i, d)); if (left.length) { const g = groupsOf(d); if (g.length > 1) { g.sort((p, q) => q.pop - p.pop || q.units.length - p.units.length); const main = new Set(g[0].units); open = left.some(i => !main.has(i)); } } }
   if (!open) { findMark.remove(); findMark = null; findWhat = null; msg(''); }
 }
@@ -158,6 +159,86 @@ function findNext(kind) {
   const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map); findWhat = { kind, d: g.d, units: g.units.slice() };
   const part = g.units.some(i => S.asg[i] === SPLIT) ? ', part at block level' : '', n = g.units.length;
   msg(`${kind === 'nc' ? 'District ' + g.d + ' stray piece' : 'Unassigned'} ${at + 1} of ${list.length} · ${fmt(n)} precinct${n > 1 ? 's' : ''}${part} · population ${fmt(g.pop)}`, 8000);
+}
+
+// ---------- Texas House county rule ----------
+// Tex. Const. art. III, s. 26 as read in Smith v. Craddick (Tex. 1971) and Clements v. Valles (Tex. 1981), in the form
+// worked out for MyMosaic's county rule. With I the ideal district, v the legal variation and r = county population / I:
+//   Exact fit  some whole number N has N(1-v) <= r <= N(1+v): the county is N whole districts and nothing crosses its line.
+//   Small      r < 1 otherwise: the county stays whole inside one district.
+//   Surplus    r > 1 otherwise: floor(r) districts wholly inside, and the surplus goes to one district shared with a neighbour.
+// The mode reports population and county-line facts only. It never looks at votes.
+const SMALL = 0, EXACT = 1, SURPLUS = 2, HOUSE = { on: false, v: 0.05, cpop: null, cls: null, need: null, st: null, V: 0, dist: null };
+try { HOUSE.on = localStorage.getItem('usaredraw.house') === '1'; const hv = +localStorage.getItem('usaredraw.housev'); if (hv > 0) HOUSE.v = hv; } catch (e) {}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function houseClassify() {
+  const nC = U.counties.length, I = T.total / S.n, v = HOUSE.v; HOUSE.cpop = new Float64Array(nC); HOUSE.cls = new Uint8Array(nC); HOUSE.need = new Uint16Array(nC);
+  for (let i = 0; i < NB; i++) HOUSE.cpop[U.county[i]] += pop[i];
+  for (let k = 0; k < nC; k++) { const r = HOUSE.cpop[k] / I, lo = Math.max(1, Math.ceil(r / (1 + v) - 1e-9)), hi = Math.floor(r / (1 - v) + 1e-9);
+    if (lo <= hi) { HOUSE.cls[k] = EXACT; HOUSE.need[k] = lo; } else if (r < 1) { HOUSE.cls[k] = SMALL; HOUSE.need[k] = 0; } else { HOUSE.cls[k] = SURPLUS; HOUSE.need[k] = Math.floor(r); } }
+}
+// County by district populations, then each county's count of districts touching it, wholly inside it and crossing its line.
+function houseTally(announce) {
+  if (!HOUSE.on || !S.ready) return; if (!HOUSE.cls) houseClassify();
+  const nC = U.counties.length, cd = Array.from({ length: nC }, () => new Map()), un = new Float64Array(nC), dist = new Map();
+  const add = (k, d, p) => { if (p <= 0) return; if (!d || d > S.n) { un[k] += p; return; } cd[k].set(d, (cd[k].get(d) || 0) + p); let m = dist.get(d); if (!m) dist.set(d, m = new Map()); m.set(k, (m.get(k) || 0) + p); };
+  for (let i = 0; i < NB; i++) { const a = S.asg[i], k = U.county[i]; if (a !== SPLIT) add(k, a, pop[i]); else { const v = S.ov.get(i), s = bStart[i]; for (let x = 0; x < v.length; x++) add(k, v[x], bpop[s + x]); } }
+  const st = new Array(nC), old = HOUSE.st; let V = 0, news = '';
+  for (let k = 0; k < nC; k++) { const touching = [...cd[k].keys()], crossing = touching.filter(d => dist.get(d).size > 1), inside = touching.length - crossing.length, cls = HOUSE.cls[k], need = HOUSE.need[k], done = un[k] < 0.5 && touching.length > 0;
+    let n = 0, why = '';
+    const nm = U.counties[k] + ' County';
+    if (cls === SMALL) { n = Math.max(0, touching.length - 1); if (n) why = `${nm} is too small for a district and must stay whole in one; it is in ${touching.length}.`; }
+    else if (cls === EXACT) { n = crossing.length + (done ? Math.max(0, need - inside) : 0); if (crossing.length) why = `${nm} fits ${plural(need, 'whole district')}, so nothing may cross its line; ${plural(crossing.length, 'district')} (${crossing.join(', ')}) cross${crossing.length === 1 ? 'es' : ''} it.`; else if (n) why = `${nm} must hold ${plural(need, 'whole district')}; it has ${inside}.`; }
+    else { const extra = Math.max(0, crossing.length - 1), short = done ? Math.max(0, need - inside) : 0; n = extra + short; if (extra) why = `${nm}'s surplus may go to one district shared with a neighbour; ${crossing.length} districts (${crossing.join(', ')}) cross its line.`; else if (short) why = `${nm} is owed ${plural(need, 'district')} wholly inside it; it has ${inside}.`; }
+    st[k] = { touching, crossing, inside, un: un[k], n, why }; V += n;
+    if (announce && old && n > old[k].n && !news) news = why; }
+  HOUSE.st = st; HOUSE.V = V; HOUSE.dist = dist;
+  if (news) msg('County rule: ' + news, 9000);
+  drawHousePanel();
+}
+// One or two lines on a county: what the rule asks of it and where it stands.
+function houseText(k) {
+  const I = T.total / S.n, p = HOUSE.cpop[k], r = p / I, cls = HOUSE.cls[k], need = HOUSE.need[k], s = HOUSE.st && HOUSE.st[k]; let ask, now = '';
+  if (cls === SMALL) ask = `Small county, ${r.toFixed(2)} of a district: keep it whole in one district.`;
+  else if (cls === EXACT) { const each = p / need; ask = `Exact fit: ${plural(need, 'whole district')} of ${fmt(each)} (${each >= I ? '+' : '−'}${(100 * Math.abs(each / I - 1)).toFixed(2)}% of ideal), and nothing crosses the county line.`; }
+  else { const sur = p - need * I; ask = `Surplus county, ${r.toFixed(2)} districts: ${plural(need, 'district')} wholly inside, and about ${fmt(sur)} left over for one district shared with a neighbour.`; }
+  if (s && s.touching.length) { if (cls === SMALL) now = s.touching.length === 1 ? `Whole in District ${s.touching[0]}${s.un > 0.5 ? ' so far' : ''}.` : `In ${s.touching.length} districts.`;
+    else now = `${s.inside} of ${need} inside${s.crossing.length ? `; crossing: ${s.crossing.join(', ')}${cls === SURPLUS && s.crossing.length === 1 ? ' (the permitted shared district)' : ''}` : ''}.`; }
+  return { ask, now, bad: !!(s && s.n), why: s ? s.why : '' };
+}
+function houseHover(h, k) { if (!HOUSE.on || !HOUSE.cls) return; HOUSE.hk = k; const t = houseText(k); h.innerHTML += `<br><span class="hrule${t.bad ? ' bad' : ''}">${t.ask} ${t.bad ? t.why : t.now}</span>`; }
+// What the rule says about one district: wholly inside a county, a permitted shared district, or a crossing that breaks it.
+function houseDistrict(d) {
+  if (!HOUSE.on || !HOUSE.dist) return ''; const m = HOUSE.dist.get(d); if (!m) return ''; const ks = [...m.keys()].sort((x, y) => m.get(y) - m.get(x));
+  if (ks.length === 1) return `Wholly inside ${U.counties[ks[0]]} County.`;
+  const out = []; for (const k of ks) { const cls = HOUSE.cls[k], s = HOUSE.st[k], nm = U.counties[k];
+    if (cls === SMALL) out.push(s.touching.length === 1 ? `${nm} whole` : `${nm} split (breaks the rule)`);
+    else if (cls === EXACT) out.push(`${nm} is an exact fit and may not be crossed (breaks the rule)`);
+    else out.push(s.crossing.length === 1 ? `${nm}'s surplus (permitted)` : `${nm} is crossed by ${s.crossing.length} districts (breaks the rule)`); }
+  return 'Crosses county lines: ' + out.join('; ') + '.';
+}
+function drawHousePanel() {
+  const el = $('hbody'); if (!el) return; $('house').checked = HOUSE.on; $('hvar').value = +(100 * HOUSE.v).toFixed(2);
+  if (!HOUSE.on || !HOUSE.st) { el.innerHTML = '<div class="cap">Turn the rule on to check county lines as you draw. It sets 150 districts and reads population only, never votes.</div>'; return; }
+  const c = [0, 0, 0]; for (const x of HOUSE.cls) c[x]++; const bad = []; for (let k = 0; k < HOUSE.st.length; k++) if (HOUSE.st[k].n) bad.push(k);
+  bad.sort((x, y) => U.counties[x].localeCompare(U.counties[y]));
+  let h = `<div class="counts"><span><b>${c[SMALL]}</b> small</span><span><b>${c[EXACT]}</b> exact fit</span><span><b>${c[SURPLUS]}</b> surplus</span><span>ideal <b>${fmt(T.total / S.n)}</b></span></div>`;
+  h += `<div class="heading" style="margin-top:8px">${HOUSE.V ? plural(HOUSE.V, 'violation') + ' in ' + plural(bad.length, 'county').replace('countys', 'counties') : 'No violations so far'}</div>`;
+  h += bad.map(k => `<div class="hv" data-k="${k}" title="Jump to ${U.counties[k]} County"><b>${U.counties[k]}</b> ${HOUSE.st[k].why.replace(U.counties[k] + ' County', '').replace(/^'s /, 'Its ').replace(/^ /, '')}</div>`).join('');
+  el.innerHTML = h;
+}
+function jumpCounty(k) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const i of members[k]) { x0 = Math.min(x0, bbox[4 * i]); y0 = Math.min(y0, bbox[4 * i + 1]); x1 = Math.max(x1, bbox[4 * i + 2]); y1 = Math.max(y1, bbox[4 * i + 3]); }
+  map.fitBounds([[x0, y0], [x1, y1]], { padding: 120, maxZoom: 12, duration: 500 });
+  if (findMark) findMark.remove(); const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map); findWhat = { kind: 'cr', k };
+  msg('County rule: ' + (HOUSE.st[k].why || houseText(k).ask), 9000);
+}
+let houseAt = -1;
+function nextViolation() { if (!HOUSE.on || !HOUSE.st) return; const bad = []; for (let k = 0; k < HOUSE.st.length; k++) if (HOUSE.st[k].n) bad.push(k); if (!bad.length) { msg('No county rule violations.', 3000); return; } bad.sort((x, y) => U.counties[x].localeCompare(U.counties[y])); houseAt = (houseAt + 1) % bad.length; jumpCounty(bad[houseAt]); }
+function setHouse(on) {
+  HOUSE.on = on; try { localStorage.setItem('usaredraw.house', on ? '1' : '0'); localStorage.setItem('usaredraw.housev', HOUSE.v); } catch (e) {}
+  if (on) { if (S.n !== 150) { $('nd').value = 150; $('nd').onchange({ target: $('nd') }); } $('tol').value = +(100 * HOUSE.v).toFixed(2); HOUSE.cls = null; HOUSE.st = null; houseTally(false); } else { HOUSE.st = null; drawHousePanel(); }
+  allDirty = true; schedule();
 }
 
 // ---------- map state ----------
@@ -265,7 +346,7 @@ function render() {
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
     const v = T.D[d] + T.R[d], sh = v ? T.D[d] / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
   const un = Math.max(0, T.P[0]);
-  $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>`;
+  $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
   renderMonitor(ideal, tol);
 }
 // ---------- plan monitor (top-left of the map) ----------
@@ -326,6 +407,7 @@ function drawDrawer() {
   const tot = T.P[d] || 1, cs = [...cp].filter(x => x[1] > 0.5).sort((x, y) => y[1] - x[1]); $('dctyn').textContent = cs.length ? `(${cs.length})` : '';
   $('dcty').innerHTML = cs.slice(0, 40).map(([c, p]) => `<div class="crow"><span>${U.counties[c]}</span><span class="fig">${fmt(p)}</span><span class="fig">${(100 * p / tot).toFixed(0)}%</span></div>`).join('') || '<div class="cap">No precincts yet.</div>';
   $('dshape').textContent = `${fmt(nUnits)} precincts · ${nSplit} split · ${pieces[d] > 1 ? pieces[d] + ' pieces' : 'one piece'}`;
+  $('dhouse').textContent = houseDistrict(d); $('dhousew').hidden = !HOUSE.on;
 }
 function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); }
 function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
@@ -539,14 +621,14 @@ let hoverT = 0;
 function hover(pt) {
   const now = performance.now(); if (now - hoverT < 60 || !S.ready) return; hoverT = now; const h = $('hover');
   if (FOCUS.size) { const f = query(pt, 0, 'focus-hit'); if (f.length) { const b = f[0].id - 1, i = blkBG[b], d = blkDist(b), vt = bD[b] + bR[b];
-    h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · block ${bgeoid[b]}<br>Population ${fmt(bpop[b])} · Dem ${vt > 0.05 ? (100 * bD[b] / vt).toFixed(1) + '%' : 'n/a'} · ${d ? 'District ' + d : 'Unassigned'}`; return; } }
+    h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · block ${bgeoid[b]}<br>Population ${fmt(bpop[b])} · Dem ${vt > 0.05 ? (100 * bD[b] / vt).toFixed(1) + '%' : 'n/a'} · ${d ? 'District ' + d : 'Unassigned'}`; houseHover(h, U.county[i]); return; } }
   const f = query(pt, 0, 'bg-hit'); if (!f.length) { h.textContent = 'Hover the map for details'; return; }
   if (level() === 'county') { const k = U.county[f[0].id - 1], ms = members[k]; let p = 0, d = 0, r = 0; const ds = new Set();
     for (const j of ms) { p += pop[j]; d += eD[j]; r += eR[j]; const a = S.asg[j]; if (a === SPLIT) for (const x of S.ov.get(j)) ds.add(x); else ds.add(a); }
     const un = ds.delete(0), list = [...ds].sort((x, y) => x - y);
-    h.innerHTML = `<b>${U.counties[k]} County</b> · ${fmt(ms.length)} precincts<br>Population ${fmt(p)} · Dem ${d + r > 0.05 ? (100 * d / (d + r)).toFixed(1) + '%' : 'n/a'} · ${list.length ? (list.length > 6 ? list.length + ' districts' : 'District' + (list.length > 1 ? 's ' : ' ') + list.join(', ')) + (un ? ', part unassigned' : '') : 'Unassigned'}`; return; }
+    h.innerHTML = `<b>${U.counties[k]} County</b> · ${fmt(ms.length)} precincts<br>Population ${fmt(p)} · Dem ${d + r > 0.05 ? (100 * d / (d + r)).toFixed(1) + '%' : 'n/a'} · ${list.length ? (list.length > 6 ? list.length + ' districts' : 'District' + (list.length > 1 ? 's ' : ' ') + list.join(', ')) + (un ? ', part unassigned' : '') : 'Unassigned'}`; houseHover(h, k); return; }
   const i = f[0].id - 1, v = eD[i] + eR[i], a = S.asg[i];
-  h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · precinct ${U.names[i] || U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`;
+  h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · precinct ${U.names[i] || U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`; houseHover(h, U.county[i]);
 }
 function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.stroke.t = performance.now(); S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); S.redo = []; } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave(); }
 // Replaying a step in reverse records its own reverse, so undo and redo are the same operation on two stacks.
@@ -638,7 +720,7 @@ async function start() {
   const { style, base } = await loadStyle();
   PM = new pmtiles.PMTiles(CFG.blockTiles || url('blocks.pmtiles')); const proto = new pmtiles.Protocol(); proto.add(PM); maplibregl.addProtocol('pmtiles', proto.tile);
   map = new maplibregl.Map({ container: 'map', style, bounds: [[-106.8, 25.7], [-93.4, 36.7]], dragRotate: false, boxZoom: false, doubleClickZoom: false, pitchWithRotate: false, attributionControl: { compact: true } });
-  window.painter = { get bbox() { return bbox; }, redraw: () => { allDirty = true; schedule(); }, pieceOf, blockAdj, S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
+  window.painter = { get bbox() { return bbox; }, get U() { return U; }, redraw: () => { allDirty = true; schedule(); }, pieceOf, blockAdj, S, T, map, applyAll, applyLean, setFocus, exitFocus, FOCUS, stats: () => ({ P: T.P, D: T.D, R: T.R, ideal: T.total / S.n, pieces, split: S.ov.size }) };
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', async () => {
@@ -683,20 +765,24 @@ $('unit').onchange = () => exitFocus();
 $('tb').onclick = e => { if (e.target.classList.contains('lk')) { S.locked[+e.target.dataset.d] = e.target.checked ? 1 : 0; autosave(); return; } const r = e.target.closest('tr'); if (r) select(+r.dataset.d); };
 $('tb').ondblclick = e => { if (e.target.closest('tr') && !e.target.classList.contains('lk')) setDrawer(true); };
 $('lkall').onclick = () => { let any = false; for (let d = 1; d <= S.n; d++) if (S.locked[d]) any = true; for (let d = 1; d <= S.n; d++) S.locked[d] = any ? 0 : 1; document.querySelectorAll('.lk').forEach(c => { c.checked = !any; }); autosave(); };
-$('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); schedule(); refreshMargin(true); autosave(); };
+$('basis').onchange = e => { S.basis = e.target.value; bindColumns(); recount(); HOUSE.cls = null; houseTally(false); schedule(); refreshMargin(true); autosave(); };
 $('elec').onchange = e => { S.elec = e.target.value; bindColumns(); recount(); if (S.ready) applyLean(); schedule(); refreshMargin(true); autosave(); };
 $('tol').oninput = () => { allDirty = true; schedule(); };
 $('nd').onchange = e => {
   const n = Math.max(1, Math.min(MAXD, Math.round(+e.target.value) || 31)); e.target.value = n; S.n = n;
   for (let i = 0; i < NB; i++) if (S.asg[i] !== SPLIT && S.asg[i] > n) S.asg[i] = 0;
   for (const [i, v] of [...S.ov]) { for (let k = 0; k < v.length; k++) if (v[k] > n) v[k] = 0; if (v.every(x => x === v[0])) { S.ov.delete(i); S.asg[i] = v[0]; } }
-  exitFocus(true); if (S.cur > n) S.cur = n; S.undo = []; S.redo = []; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
+  exitFocus(true); if (S.cur > n) S.cur = n; S.undo = []; S.redo = []; HOUSE.cls = null; HOUSE.st = null; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
 };
 $('undo').onclick = undo; $('redo').onclick = redo;
 $('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
-$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (g) findNext(g.dataset.find); };
+$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
+$('house').onchange = e => setHouse(e.target.checked);
+$('hvar').onchange = e => { HOUSE.v = Math.min(0.2, Math.max(0.005, (+e.target.value || 5) / 100)); if (HOUSE.on) setHouse(true); else drawHousePanel(); };
+$('hbody').onclick = e => { const r = e.target.closest('[data-k]'); if (r) jumpCounty(+r.dataset.k); };
+drawHousePanel();
 // district drawer
 const setDrawer = open => { $('drawer').hidden = !open; $('drawtog').classList.toggle('on', open); try { localStorage.setItem('usaredraw.drawer', open ? '1' : '0'); } catch (e) {} allDirty = true; schedule(); if (map) setTimeout(() => map.resize(), 0); };
 $('drawtog').onclick = () => setDrawer($('drawer').hidden); $('dclose').onclick = () => setDrawer(false);
