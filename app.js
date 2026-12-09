@@ -283,12 +283,16 @@ function tryBG(i, d, only, er) {
   if (a === d || S.locked[a] || (only && a) || (er && a !== S.cur)) return; setBG(i, d);
 }
 function paintAt(pt) {
-  const t0 = performance.now(), r = +$('brush').value, er = S.tool === 'paint' && S.strokeErase, d = S.tool === 'erase' || er ? 0 : S.cur, only = $('onlyun').checked && d !== 0, seen = new Set(), lv = level();
+  const t0 = performance.now(), r = +$('brush').value, er = S.tool === 'paint' && S.strokeErase, d = S.tool === 'erase' || er ? 0 : S.cur, only = $('onlyun').checked && d !== 0, seen = new Set(), lv = level(); let under = null;
   if (d && S.locked[d]) { msg(`District ${d} is locked.`, 2000); return; }
   if (FOCUS.size) { for (const x of query(pt, r, 'focus-hit')) { const b = x.id - 1; if (seen.has(b)) continue; seen.add(b); tryBlock(b, d, only, er); } }
   else for (const x of query(pt, r, 'bg-hit')) { const i = x.id - 1;
     if (lv === 'county') { const k = U.county[i]; if (seen.has(k)) continue; seen.add(k); for (const j of members[k]) tryBG(j, d, only, er); }
-    else { if (seen.has(i)) continue; seen.add(i); tryBG(i, d, only, er); } }
+    else { if (seen.has(i)) continue; seen.add(i);
+      // A split precinct gives up only the pieces under the brush, so filling a hole does not retake the rest.
+      if (S.asg[i] === SPLIT && PCU.has(i)) { if (!under) { under = new Map(); for (const f of query(pt, r, 'pc-fill')) { const b = f.id - 1, u = blkBG[b]; if (!under.has(u)) under.set(u, new Set()); under.get(u).add(blkDist(b)); } }
+        const from = under.get(i); if (from) { const s = bStart[i], v = S.ov.get(i).slice(); for (let k = 0; k < v.length; k++) if (from.has(v[k])) tryBlock(s + k, d, only, er); } }
+      else tryBG(i, d, only, er); } }
   S.lastMs = performance.now() - t0; schedule(); refreshMargin(false);
 }
 // ---------- focus: edit the blocks of one precinct (and optionally its neighbours) ----------
