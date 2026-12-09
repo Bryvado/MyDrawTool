@@ -624,7 +624,7 @@ async function setFocus(units) {
     map.getSource('focus').setData({ type: 'FeatureCollection', features: feats });
     map.getSource('focuslines').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: blockEdges(feats) } }] });
     for (const b of focusBlocks) map.setFeatureState({ source: 'focus', id: b + 1 }, { d: blkDist(b) });
-    placeRecon(); msg(`Editing blocks in ${units.length === 1 ? 'precinct ' + (U.names[units[0]] || '') : units.length + ' precincts'}. Press Reconsolidate, ${$('dblout').checked ? 'double-click' : 'click'} outside or press Esc when done.`);
+    placeRecon(); msg(`Editing blocks in ${units.length === 1 ? 'precinct ' + (U.names[units[0]] || '') : units.length + ' precincts'}. Press Reconsolidate, double-click outside or press Esc when done.`);
   } catch (e) { console.error(e); msg('Could not load blocks: ' + e.message, 6000); } finally { focusBusy = false; }
 }
 // ---------- box and lasso selection (Ctrl-drag and Alt-drag) ----------
@@ -778,7 +778,7 @@ async function start() {
     const oe = e.originalEvent;
     if (oe.ctrlKey || oe.metaKey || oe.altKey) { SEL = { type: oe.altKey ? 'lasso' : 'box', pts: [{ x: e.point.x, y: e.point.y }] }; return; }
     const fg = FOCUS.size ? query(e.point, 0, 'focus-hit') : [];
-    if (FOCUS.size && !fg.length) { if (!$('dblout').checked) exitFocus(); return; }
+    if (FOCUS.size && !fg.length) return;
     if (S.tool === 'pick') { const f = query(e.point, 0, 'bg-hit'); if (f.length) { const d = fg.length ? blkDist(fg[0].id - 1) : disp[f[0].id - 1]; if (d && d !== SPLIT) select(d); } return; }
     S.strokeErase = false;
     S.painting = true; S.stroke = []; paintAt(e.point);
@@ -789,7 +789,7 @@ async function start() {
   map.on('dblclick', e => {
     if (!S.ready || S.space || S.tool === 'pan') return;
     // With the option on, leaving the block view takes a double-click outside it, so a stray click cannot close it.
-    if (FOCUS.size && $('dblout').checked) { if (!query(e.point, 0, 'focus-hit').length) exitFocus(); return; }
+    if (FOCUS.size) { if (!query(e.point, 0, 'focus-hit').length) exitFocus(); return; }
     const f = query(e.point, 0, 'bg-hit'); if (!f.length) return;
     const now = performance.now(); for (let k = 0; k < 2 && S.undo.length && now - S.undo[S.undo.length - 1].t < 800; k++) undo(); S.redo = [];
     const i = f[0].id - 1, units = [i]; if ($('nbr').checked) for (let k = adjStart[i]; k < adjStart[i + 1]; k++) units.push(adjNbr[k]);
@@ -801,8 +801,6 @@ async function start() {
 // ---------- controls ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); if (map) map.getCanvas().style.cursor = S.tool === 'pan' ? '' : 'crosshair'; });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
-try { $('dblout').checked = localStorage.getItem('usaredraw.dblout') === '1'; } catch (e) {}
-$('dblout').onchange = e => { try { localStorage.setItem('usaredraw.dblout', e.target.checked ? '1' : '0'); } catch (x) {} };
 try { $('dlabels').checked = localStorage.getItem('txpainter.dlabels') !== '0'; $('ctyb').checked = localStorage.getItem('txpainter.ctyb') !== '0'; } catch (e) {}
 $('ctyb').onchange = e => { try { localStorage.setItem('txpainter.ctyb', e.target.checked ? '1' : '0'); } catch (x) {} if (map.getLayer('cty-line')) map.setLayoutProperty('cty-line', 'visibility', e.target.checked ? 'visible' : 'none'); };
 $('dlabels').onchange = e => { try { localStorage.setItem('txpainter.dlabels', e.target.checked ? '1' : '0'); } catch (x) {} drawLabels(); };

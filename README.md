@@ -36,7 +36,7 @@ are remembered. Colours and type come from the USARedraw design system, in light
 
 - The base unit is the precinct: the 9,007 Texas precincts DRA uses. Paint level can also be set to County.
 - **Double-click a precinct to edit its blocks.** Its census blocks appear at whatever zoom you are at, and the brush,
-  box and lasso then work on those blocks. A Reconsolidate button floats beside them: press it (or click outside, or
+  box and lasso then work on those blocks. A Reconsolidate button floats beside them: press it (or double-click outside, or
   press Esc) to close the block view. A precinct you divided is then redrawn as pieces, with the district border
   following the new line at every zoom.
   Tick "Split with neighbours" to open the precincts next to it at the same time.
