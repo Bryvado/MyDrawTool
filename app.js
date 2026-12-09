@@ -34,9 +34,28 @@ const PAL = { light: { line: '#111', thin: 'rgba(40,40,40,0.22)', thin2: 'rgba(4
   dark: { line: '#f2f2f2', thin: 'rgba(230,230,230,0.22)', thin2: 'rgba(230,230,230,0.35)', cty: '#c9ced6', lab: '#e8e8e8', halo: '#111', faint: 'rgba(200,200,200,0.07)', empty: 'rgba(40,44,52,0.8)', blank: '#15181d' } };
 let C = PAL[THEME], FAINT = C.faint, BASE = 'plain';
 try { BASE = localStorage.getItem('txpainter.base') || 'plain'; } catch (e) {}
+// Street background: keep motorways as drawn, fade the other main roads, drop local streets, paths, rail and their names.
+function calmRoads(style) {
+  const drop = /service_track|minor|street|path|one_way|rail|road_area|aeroway_taxiway/, out = [];
+  for (const l of style.layers) {
+    const sl = l['source-layer'];
+    if (sl === 'transportation' || sl === 'aeroway') {
+      if (drop.test(l.id) || (/link/.test(l.id) && !/motorway_link/.test(l.id))) continue;
+      if (l.type === 'line' && /secondary_tertiary/.test(l.id)) { l.minzoom = Math.max(l.minzoom || 0, 11); l.paint = Object.assign({}, l.paint, { 'line-opacity': 0.35 }); }
+      else if (l.type === 'line' && /trunk_primary/.test(l.id)) l.paint = Object.assign({}, l.paint, { 'line-opacity': 0.6 });
+    }
+    if (sl === 'transportation_name') {
+      if (l.id === 'highway-name-path' || l.id === 'highway-name-minor') continue;
+      if (l.id === 'highway-name-major') l.minzoom = Math.max(l.minzoom || 0, 12);
+    }
+    out.push(l);
+  }
+  style.layers = out;
+}
 async function loadStyle() {
   let style = null, base = true;
   try { const r = await fetch(BASE === 'streets' ? (CFG.basemapStreets || CFG.basemap) : THEME === 'dark' ? (CFG.basemapDark || CFG.basemap) : CFG.basemap); if (r.ok) style = await r.json(); } catch (e) {}
+  if (style && BASE === 'streets') calmRoads(style);
   if (!style) { base = false; style = { version: 8, sources: {}, layers: [{ id: 'blank', type: 'background', paint: { 'background-color': C.blank } }] }; msg('Basemap unavailable. County lines only.', 6000); }
   return { style, base };
 }
@@ -133,7 +152,7 @@ function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; b
 // In the margin view a district's colour follows its running share, so the colours are refreshed as totals move.
 let marginT = 0;
 function refreshMargin(force) { if (S.view !== 'margin' || !S.ready) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now;
-  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr(C.empty, marginColor)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, marginColor)); }
+  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr('rgba(0,0,0,0)', marginColor)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, marginColor)); }
 const ON = ['to-number', ['feature-state', 'on'], 0];
 // Three independent layers: precinct shading underneath, district fill over it, borders on top. Each has its own opacity.
 function setView(v) {
@@ -148,7 +167,7 @@ function setView(v) {
   map.setPaintProperty('bg-fill', 'fill-opacity', ['case', ['any', FOC, ['boolean', ['feature-state', 'pc'], false]], 0, op]);
   map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, fn));
   map.setPaintProperty('focus-fill', 'fill-opacity', Math.max(op, 0.45));
-  map.setPaintProperty('pc-fill', 'fill-color', matchExpr(C.empty, fn));
+  map.setPaintProperty('pc-fill', 'fill-color', matchExpr('rgba(0,0,0,0)', fn));
   map.setPaintProperty('pc-fill', 'fill-opacity', op);
   map.setPaintProperty('pc-line', 'line-opacity', bo);
   map.setPaintProperty('edge-on', 'line-opacity', ['match', ON, 1, bo, 0]);
@@ -250,6 +269,19 @@ function paintAt(pt) {
 // ---------- focus: edit the blocks of one precinct (and optionally its neighbours) ----------
 // Block shapes come from the zoom-12 block tiles, fetched and decoded only for the tiles the focused precincts touch,
 // then drawn from a small GeoJSON source, so they show at any zoom.
+// Block tiles carry a margin of overlap. Trim every ring to its own tile so a block that crosses tiles is not drawn twice.
+function clipRing(ring, ext) {
+  let pts = ring.slice(0, -1);
+  const cut = (ax, keep, lim) => { const out = [], n = pts.length;
+    for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n], ia = keep(a[ax]), ib = keep(b[ax]);
+      if (ia !== ib) { const lo = a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]) ? a : b, hi = lo === a ? b : a, t = (lim - lo[ax]) / (hi[ax] - lo[ax]), o = 1 - ax, q = [0, 0]; q[ax] = lim; q[o] = lo[o] + t * (hi[o] - lo[o]); if (ia) { out.push(a, q); } else out.push(q); }
+      else if (ia) out.push(a); }
+    pts = out; };
+  let inside = true; for (const q of pts) if (q[0] < 0 || q[1] < 0 || q[0] > ext || q[1] > ext) { inside = false; break; }
+  if (inside) return ring;
+  cut(0, v => v >= 0, 0); cut(0, v => v <= ext, ext); cut(1, v => v >= 0, 0); cut(1, v => v <= ext, ext);
+  if (pts.length < 3) return []; pts.push(pts[0]); return pts;
+}
 function decodeTile(buf, z, x, y, want) {
   const u8 = new Uint8Array(buf), out = []; let p = 0;
   const vi = () => { let r = 0, s = 0, b; do { b = u8[p++]; r += (b & 127) * Math.pow(2, s); s += 7; } while (b & 128); return r; };
@@ -270,7 +302,7 @@ function decodeTile(buf, z, x, y, want) {
         if (cmd === 7) { if (ring) { ring.push(ring[0]); rings.push(ring); ring = null; } continue; }
         for (let k = 0; k < cnt; k++) { const a = vi(), b = vi(); cx += (a % 2 ? -(a + 1) / 2 : a / 2); cy += (b % 2 ? -(b + 1) / 2 : b / 2); if (cmd === 1) ring = [[cx, cy]]; else ring.push([cx, cy]); } }
       const polys = []; let sign = 0;
-      for (const rg of rings) { let ar = 0; for (let k = 0; k < rg.length - 1; k++) ar += rg[k][0] * rg[k + 1][1] - rg[k + 1][0] * rg[k][1]; if (!sign) sign = ar >= 0 ? 1 : -1;
+      for (let rg of rings) { rg = clipRing(rg, ext); if (rg.length < 4) continue; let ar = 0; for (let k = 0; k < rg.length - 1; k++) ar += rg[k][0] * rg[k + 1][1] - rg[k + 1][0] * rg[k][1]; if (!sign) sign = ar >= 0 ? 1 : -1;
         const ll = rg.map(q => toLL(q[0], q[1], ext)); if ((ar >= 0 ? 1 : -1) === sign || !polys.length) polys.push([ll]); else polys[polys.length - 1].push(ll); }
       if (polys.length) out.push({ type: 'Feature', id, properties: {}, geometry: polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys } }); }
     p = lend; }
@@ -434,12 +466,12 @@ function addLayers(base) {
   // Sit above the basemap's land, water and roads but under its labels: insert before the first label layer that follows the last non-label layer.
   let before; if (base) { const ls = map.getStyle().layers; let last = -1; ls.forEach((l, k) => { if (l.type !== 'symbol') last = k; }); before = ls[last + 1] && ls[last + 1].id; }
   // On the street basemap the shading goes under the roads, so streets stay readable through it.
-  let under = before; if (base && BASE === 'streets') { const rd = map.getStyle().layers.find(l => l['source-layer'] === 'transportation' && l.type === 'line'); if (rd) under = rd.id; }
+  const under = before;
   map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addSource('focus', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
   map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
-  map.addLayer({ id: 'pc-fill', type: 'fill', source: 'pieces', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
+  map.addLayer({ id: 'pc-fill', type: 'fill', source: 'pieces', paint: { 'fill-color': matchExpr('rgba(0,0,0,0)'), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'focus-hit', type: 'fill', source: 'focus', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6 } }, under);
   map.addLayer({ id: 'focus-line', type: 'line', source: 'focus', paint: { 'line-color': C.line, 'line-opacity': 0.55, 'line-width': 0.7 } }, before);

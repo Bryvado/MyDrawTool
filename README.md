@@ -41,8 +41,9 @@ Three layers are drawn, each with its own opacity slider:
   Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
 - **Borders**: district outlines.
 
-The background can be a plain map or an OpenStreetMap street map (OpenFreeMap's Liberty style). On the street map the
-shading is drawn under the roads so streets stay readable. The Dark mode button switches the interface and the plain
+The background can be a plain map or an OpenStreetMap street map (OpenFreeMap's Liberty style). The street map
+keeps highways prominent, fades other main roads and drops local streets; it sits under the shading, so lower the
+Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
 ## Plan monitor
