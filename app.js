@@ -92,7 +92,19 @@ function recount() {
   T.total = t; allDirty = true;
 }
 // A split precinct counts as part of every district it holds, so thin block-level links are not exact here.
-function countPieces() {
+// District numbers on the map: one label per district, on the precinct nearest its population centre.
+let labT = 0;
+function scheduleLabels() { clearTimeout(labT); labT = setTimeout(drawLabels, 150); }
+function drawLabels() {
+  const src = map && map.getSource('dlab'); if (!src || !S.ready) return; const feats = [];
+  if ($('dlabels').checked) { const n = S.n + 1, sx = new Float64Array(n), sy = new Float64Array(n), sw = new Float64Array(n), best = new Int32Array(n).fill(-1), bd = new Float64Array(n).fill(Infinity);
+    const dOf = i => { const d = S.asg[i] === SPLIT ? disp[i] : S.asg[i]; return d > 0 && d <= S.n ? d : 0; };
+    for (let i = 0; i < NB; i++) { const d = dOf(i); if (!d) continue; const w = pop[i] + 1; sx[d] += w * (bbox[4 * i] + bbox[4 * i + 2]) / 2; sy[d] += w * (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2; sw[d] += w; }
+    for (let i = 0; i < NB; i++) { const d = dOf(i); if (!d) continue; const x = (bbox[4 * i] + bbox[4 * i + 2]) / 2 - sx[d] / sw[d], y = (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2 - sy[d] / sw[d], q = x * x + y * y; if (q < bd[d]) { bd[d] = q; best[d] = i; } }
+    for (let d = 1; d < n; d++) if (best[d] >= 0) { const i = best[d]; feats.push({ type: 'Feature', properties: { n: String(d) }, geometry: { type: 'Point', coordinates: [(bbox[4 * i] + bbox[4 * i + 2]) / 2, (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2] } }); } }
+  src.setData({ type: 'FeatureCollection', features: feats });
+}
+function countPieces() { scheduleLabels();
   pieces.fill(0); const lists = []; for (let d = 0; d <= S.n; d++) lists.push([]);
   const sets = new Map();
   for (let i = 0; i < NB; i++) { const a = S.asg[i]; if (a === SPLIT) { const st = new Set(S.ov.get(i)); sets.set(i, st); for (const d of st) if (d && d <= S.n) lists[d].push(i); } else if (a && a <= S.n) lists[a].push(i); }
@@ -549,6 +561,7 @@ function addLayers(base) {
   const under = before;
   map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addSource('focus', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
+  map.addSource('dlab', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('focuslines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
   map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
@@ -562,6 +575,8 @@ function addLayers(base) {
   map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
+  if (base) { try { map.addLayer({ id: 'dlab', type: 'symbol', source: 'dlab', layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 20], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 2 } }); } catch (e) {} }
+  scheduleLabels();
 }
 async function restyle() {
   if (!S.ready) return; const { style, base } = await loadStyle();
@@ -614,6 +629,8 @@ async function start() {
 // ---------- controls ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); if (map) map.getCanvas().style.cursor = S.tool === 'pan' ? '' : 'crosshair'; });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+try { $('dlabels').checked = localStorage.getItem('txpainter.dlabels') !== '0'; } catch (e) {}
+$('dlabels').onchange = e => { try { localStorage.setItem('txpainter.dlabels', e.target.checked ? '1' : '0'); } catch (x) {} drawLabels(); };
 try { const o = JSON.parse(localStorage.getItem('txpainter.opacity2') || 'null'); if (o) { $('op').value = o[0]; $('oplean').value = o[1]; $('opline').value = o[2]; if (o[3]) $('leanmode').value = o[3]; if (o[4]) $('mult').value = o[4]; } } catch (e) {}
 for (const id of ['op', 'oplean', 'opline']) $(id).oninput = () => setView(S.view);
 for (const id of ['leanmode', 'mult']) $(id).onchange = () => setView(S.view);
