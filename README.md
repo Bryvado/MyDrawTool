@@ -46,6 +46,17 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Elections
+
+The Election menu lists the 2024-26 composite plus 26 contests from Dave's Redistricting's public precinct data
+(`dra2020/vtd_data`, `Election_Data_TX`): President 2008 to 2024, U.S. Senate, Governor and the other statewide
+offices from 2014 to 2024, U.S. House 2022 and 2024, and DRA's three composites. Each entry shows the statewide
+two-party Democratic share. Everything on screen is rescored when the election changes.
+
+These contests are stored per precinct (`data/elections.bin`). Inside a split precinct, a block gets the precinct's
+votes times its weight in `data/blk_weight.bin`, so both parties split in the same proportion, which is how DRA
+spreads precinct votes over blocks. Rebuild with `python build/elections.py election_data_TX.v08.csv`.
+
 ## Finding problems
 
 - **Find non-contiguous** jumps to the next piece of a district cut off from its main body (the largest piece by

@@ -80,10 +80,24 @@ async function loadData() {
   S.asg = new Uint16Array(NB);
   S.basis = U.populations[0]; S.elec = U.elections[0];
   for (const p of U.populations) $('basis').add(new Option((CFG.populationLabels || {})[p] || p, p));
-  for (const e of U.elections) $('elec').add(new Option((CFG.electionLabels || {})[e] || e, e));
+  // More contests: precinct totals in one file, spread over a split precinct's blocks by each block's weight.
+  try { const [ej, eb2, wb] = await Promise.all([fetch(url('elections.json')).then(r => r.ok ? r.json() : null), bin('elections.bin'), bin('blk_weight.bin')]);
+    if (ej && ej.n === NB) { BW = new Float32Array(wb); ej.elections.forEach((m, k) => { COL[m.id + '_D'] = new Float32Array(eb2, 2 * k * NB * 4, NB); COL[m.id + '_R'] = new Float32Array(eb2, (2 * k + 1) * NB * 4, NB); U.elections.push(m.id); EMETA[m.id] = m; }); } } catch (e) { console.warn('extra elections not loaded', e); }
+  const sel = $('elec'), groups = new Map(), pct = (D, R) => D + R > 0 ? ' · ' + (100 * D / (D + R)).toFixed(1) + '%' : '';
+  const groupOf = name => { if (!groups.has(name)) { const g = document.createElement('optgroup'); g.label = name; sel.appendChild(g); groups.set(name, g); } return groups.get(name); };
+  for (const e of U.elections) { const m = EMETA[e]; let D = 0, R = 0; if (!m) { const cd = COL[e + '_D'], cr = COL[e + '_R']; for (let i = 0; i < NB; i++) { D += cd[i]; R += cr[i]; } }
+    groupOf(m ? m.group : 'Composites').appendChild(new Option(m ? (m.group === 'Composites' ? '' : m.year + ' ') + m.label + pct(m.D, m.R) : ((CFG.electionLabels || {})[e] || e) + pct(D, R), e)); }
   worker = new Worker('worker.js'); worker.postMessage({ type: 'init', ids: U.ids, bStart, geoid: bgeoid }); worker.onmessage = onWorker;
 }
-function bindColumns() { pop = COL[S.basis]; eD = COL[S.elec + '_D']; eR = COL[S.elec + '_R']; bpop = BCOL[S.basis]; bD = BCOL[S.elec + '_D']; bR = BCOL[S.elec + '_R']; }
+let BW = null, LAZY = null; const EMETA = {};
+// Block votes for a contest stored by precinct: the precinct's votes times each block's weight. One contest is kept at a time.
+function blockVotes(e) {
+  if (LAZY && LAZY.e === e) return LAZY; const D = new Float32Array(NBLK), R = new Float32Array(NBLK), cd = COL[e + '_D'], cr = COL[e + '_R'];
+  for (let b = 0; b < NBLK; b++) { const i = blkBG[b], w = BW[b]; D[b] = cd[i] * w; R[b] = cr[i] * w; }
+  return LAZY = { e, D, R };
+}
+function bindColumns() { pop = COL[S.basis]; eD = COL[S.elec + '_D']; eR = COL[S.elec + '_R']; bpop = BCOL[S.basis];
+  if (BCOL[S.elec + '_D']) { bD = BCOL[S.elec + '_D']; bR = BCOL[S.elec + '_R']; } else { const v = blockVotes(S.elec); bD = v.D; bR = v.R; } }
 function recount() {
   T.P.fill(0); T.D.fill(0); T.R.fill(0); let t = 0;
   for (let i = 0; i < NB; i++) { const d = S.asg[i]; t += pop[i];
