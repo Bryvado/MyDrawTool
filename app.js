@@ -130,12 +130,13 @@ function findNext(kind) {
 const bgState = (i, s) => map.setFeatureState({ source: 'tx', sourceLayer: 'bg', id: i + 1 }, s);
 // Block shapes exist in two small GeoJSON sources only: 'focus' for the precincts open for editing, and 'pieces' for
 // precincts that are split between districts. GEO caches each precinct's block shapes once fetched.
-const FOCUS = new Set(), focusBlocks = new Set(), GEO = new Map(), PCU = new Set(), pcDirty = new Set(), LINES = new Map();
+const FOCUS = new Set(), focusBlocks = new Set(), GEO = new Map(), RIM = new Map(), PCU = new Set(), pcDirty = new Set(), LINES = new Map();
 const blkState = (b, s) => { if (focusBlocks.has(b)) map.setFeatureState({ source: 'focus', id: b + 1 }, s); else { map.setFeatureState({ source: 'pieces', id: b + 1 }, s); pcDirty.add(blkBG[b]); } };
 function setEdge(e, on) { if (edgeOn[e] === on) return; edgeOn[e] = on; map.setFeatureState({ source: 'tx', sourceLayer: 'edge', id: e + 1 }, { on }); }
 function unitHas(i, d) { const a = S.asg[i]; if (a !== SPLIT) return a === d; const v = S.ov.get(i); for (let k = 0; k < v.length; k++) if (v[k] === d) return true; return false; }
 // Border between two precincts: 1 = solid (no district in common), 2 = dashed (a split precinct shares a district with its neighbour), 0 = none.
 function edgeVal(a, b) {
+  if ((PCU.has(a) && RIM.has(a)) || (PCU.has(b) && RIM.has(b))) return 0;
   const sa = S.asg[a] === SPLIT, sb = S.asg[b] === SPLIT; if (!sa && !sb) return S.asg[a] !== S.asg[b] ? 1 : 0;
   if (!sa) return unitHas(b, S.asg[a]) ? 2 : 1; const v = S.ov.get(a); for (let k = 0; k < v.length; k++) if (unitHas(b, v[k])) return 2; return 1;
 }
@@ -143,10 +144,13 @@ function setDisp(i, d, split) {
   disp[i] = d; bgState(i, { d, split });
   for (let k = adjStart[i]; k < adjStart[i + 1]; k++) setEdge(adjEdge[k], edgeVal(i, adjNbr[k]));
 }
+const reEdge = i => { for (let k = adjStart[i]; k < adjStart[i + 1]; k++) setEdge(adjEdge[k], edgeVal(i, adjNbr[k])); };
+// A stitched neighbour draws the shared border itself, so it must be redrawn when this precinct changes.
+const nudge = i => { for (let k = adjStart[i]; k < adjStart[i + 1]; k++) if (S.asg[adjNbr[k]] === SPLIT) pcDirty.add(adjNbr[k]); };
 function plurality(i, v) { const w = new Map(), s = bStart[i]; let best = v[0], bw = -1; for (let k = 0; k < v.length; k++) { const x = (w.get(v[k]) || 0) + bpop[s + k] + 1e-3; w.set(v[k], x); if (x > bw) { bw = x; best = v[k]; } } return best; }
 function clearBlocks(i) { pcDirty.add(i); }
 function setBG(i, d) {
-  const o = S.asg[i]; if (o === d) return;
+  const o = S.asg[i]; if (o === d) return; nudge(i);
   if (o === SPLIT) { const v = S.ov.get(i), s = bStart[i];
     if (S.stroke) S.stroke.push({ i, o, ov: v.slice() });
     for (let k = 0; k < v.length; k++) { const dd = v[k]; T.P[dd] -= bpop[s + k]; T.D[dd] -= bD[s + k]; T.R[dd] -= bR[s + k]; dirtyD.add(dd); }
@@ -157,7 +161,7 @@ function setBG(i, d) {
 }
 function setBlock(b, d) {
   const i = blkBG[b], s = bStart[i], k = b - s; let v = S.ov.get(i);
-  const cur = v ? v[k] : S.asg[i]; if (cur === d) return;
+  const cur = v ? v[k] : S.asg[i]; if (cur === d) return; nudge(i);
   if (S.stroke) S.stroke.push({ b, o: cur });
   if (!v) { const o = S.asg[i]; v = new Uint16Array(bStart[i + 1] - s).fill(o); S.ov.set(i, v); S.asg[i] = SPLIT; for (let x = 0; x < v.length; x++) blkState(s + x, { d: o }); pcDirty.add(i); }
   v[k] = d; T.P[cur] -= bpop[b]; T.P[d] += bpop[b]; T.D[cur] -= bD[b]; T.D[d] += bD[b]; T.R[cur] -= bR[b]; T.R[d] += bR[b]; dirtyD.add(cur); dirtyD.add(d);
@@ -345,10 +349,18 @@ async function fetchUnits(units) {
   const z = BLKZ, n = Math.pow(2, z), tiles = new Set(), bucket = new Map(need.map(i => [i, []]));
   const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
   for (const i of need) { const x0 = tx(bbox[4 * i]), x1 = tx(bbox[4 * i + 2]), y0 = ty(bbox[4 * i + 3]), y1 = ty(bbox[4 * i + 1]); for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.add(x + '/' + y); }
-  const list = [...tiles], want = b => bucket.has(blkBG[b]); let at = 0;
-  const run = async () => { while (at < list.length) { const [x, y] = list[at++].split('/').map(Number), d = await tileBytes(z, x, y); if (d) for (const f of decodeTile(d, z, x, y, want)) bucket.get(blkBG[f.id - 1]).push(f); } };
+  const near = new Set(need); for (const i of need) for (let k = adjStart[i]; k < adjStart[i + 1]; k++) near.add(adjNbr[k]);
+  const rim = new Map(need.map(i => [i, []])), key = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
+  const eachSeg = (f, fn) => { const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates; for (const poly of polys) for (const ring of poly) for (let k = 0; k < ring.length - 1; k++) { const p = key(ring[k]), q = key(ring[k + 1]); fn(p < q ? p + '|' + q : q + '|' + p, ring[k], ring[k + 1]); } };
+  const list = [...tiles], want = b => near.has(blkBG[b]); let at = 0;
+  // Within one tile, a block edge shared with a block of another precinct is a piece of the precinct's outer border.
+  const run = async () => { while (at < list.length) { const [x, y] = list[at++].split('/').map(Number), d = await tileBytes(z, x, y); if (!d) continue;
+    const feats = decodeTile(d, z, x, y, want), segs = new Map(), others = [];
+    for (const f of feats) { const b = f.id - 1, ui = blkBG[b]; if (!bucket.has(ui)) { others.push(f); continue; } bucket.get(ui).push(f);
+      eachSeg(f, (kk, p, q) => { const o = segs.get(kk); if (!o) segs.set(kk, { b, p, q }); else if (o.b >= 0) { const uo = blkBG[o.b]; if (uo !== ui) { rim.get(ui).push([p, q, b, o.b]); rim.get(uo).push([p, q, o.b, b]); } o.b = -1; } }); }
+    for (const f of others) { const b = f.id - 1; eachSeg(f, kk => { const o = segs.get(kk); if (o && o.b >= 0) rim.get(blkBG[o.b]).push([o.p, o.q, o.b, b]); }); } } };
   await Promise.all(Array.from({ length: 8 }, run));
-  for (const [i, f] of bucket) GEO.set(i, f);
+  for (const [i, f] of bucket) { GEO.set(i, f); RIM.set(i, rim.get(i)); }
 }
 function tilesFor(i) { const n = Math.pow(2, BLKZ), tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
   return (tx(bbox[4 * i + 2]) - tx(bbox[4 * i]) + 1) * (ty(bbox[4 * i + 1]) - ty(bbox[4 * i + 3]) + 1); }
@@ -358,6 +370,7 @@ function unitLines(i) {
   for (const f of GEO.get(i)) { const d = v[f.id - 1 - s], g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
     for (const poly of polys) for (const ring of poly) for (let k = 0; k < ring.length - 1; k++) { const a = key(ring[k]), b = key(ring[k + 1]), kk = a < b ? a + '|' + b : b + '|' + a, o = seen.get(kk);
       if (o === undefined) seen.set(kk, d); else if (o !== d && o !== -1) { out.push([ring[k], ring[k + 1]]); seen.set(kk, -1); } } }
+  for (const r of RIM.get(i) || []) if (blkDist(r[2]) !== blkDist(r[3])) out.push([r[0], r[1]]);
   return out;
 }
 // Redraw the split precincts as pieces: each block filled with its district, borders sewn along the new lines.
@@ -371,8 +384,8 @@ async function rebuildPieces() {
   const same = target.length === PCU.size && target.every(i => PCU.has(i)); if (same && !pcDirty.size) return;
   const old = new Set(PCU); PCU.clear(); for (const i of target) PCU.add(i);
   if (!same) { const feats = []; for (const i of target) for (const f of GEO.get(i)) feats.push(f); map.getSource('pieces').setData({ type: 'FeatureCollection', features: feats }); }
-  for (const i of target) if (!old.has(i) || pcDirty.has(i)) { const v = S.ov.get(i), s = bStart[i]; bgState(i, { pc: true }); for (let k = 0; k < v.length; k++) map.setFeatureState({ source: 'pieces', id: s + k + 1 }, { d: v[k] }); LINES.set(i, unitLines(i)); }
-  for (const i of old) if (!PCU.has(i)) { bgState(i, { pc: false }); LINES.delete(i); }
+  for (const i of target) if (!old.has(i) || pcDirty.has(i)) { const v = S.ov.get(i), s = bStart[i]; bgState(i, { pc: true }); for (let k = 0; k < v.length; k++) map.setFeatureState({ source: 'pieces', id: s + k + 1 }, { d: v[k] }); LINES.set(i, unitLines(i)); reEdge(i); }
+  for (const i of old) if (!PCU.has(i)) { bgState(i, { pc: false }); LINES.delete(i); reEdge(i); }
   pcDirty.clear(); const segs = []; for (const i of target) for (const sg of LINES.get(i) || []) segs.push(sg);
   map.getSource('pclines').setData({ type: 'FeatureCollection', features: segs.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: segs } }] : [] });
 }
