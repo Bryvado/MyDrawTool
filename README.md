@@ -46,6 +46,14 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Finding problems
+
+- **Find non-contiguous** jumps to the next piece of a district cut off from its main body (the largest piece by
+  population counts as the main body). Each click moves to the next one.
+- **Find unassigned** jumps to the next unassigned pocket, smallest first.
+
+Both work at precinct level: a split precinct counts as part of every district it holds.
+
 ## Plan monitor
 
 The panel at the top left of the map updates as you paint.

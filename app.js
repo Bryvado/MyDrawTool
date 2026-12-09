@@ -101,6 +101,31 @@ function countPieces() {
     while (st.length) { const x = st.pop(); for (let k = adjStart[x]; k < adjStart[x + 1]; k++) { const y = adjNbr[k]; if (stamp[y] === d) continue; const a = S.asg[y]; if (a === d || (a === SPLIT && sets.get(y).has(d))) { stamp[y] = d; st.push(y); } } } }
 }
 
+// Connected groups of precincts that hold district d (0 = unassigned), each with its population in d.
+function groupsOf(d) {
+  const seen = new Uint8Array(NB), out = [], st = [];
+  const popIn = i => { if (S.asg[i] !== SPLIT) return pop[i]; const v = S.ov.get(i), s = bStart[i]; let t = 0; for (let k = 0; k < v.length; k++) if (v[k] === d) t += bpop[s + k]; return t; };
+  for (let i = 0; i < NB; i++) { if (seen[i] || !unitHas(i, d)) continue; const g = { d, units: [], pop: 0 }; seen[i] = 1; st.push(i);
+    while (st.length) { const x = st.pop(); g.units.push(x); g.pop += popIn(x); for (let k = adjStart[x]; k < adjStart[x + 1]; k++) { const y = adjNbr[k]; if (!seen[y] && unitHas(y, d)) { seen[y] = 1; st.push(y); } } }
+    out.push(g); }
+  return out;
+}
+// Jump through problem spots one click at a time, as DRA does.
+const FIND = { nc: -1, un: -1 }; let findMark = null;
+function findNext(kind) {
+  let list = [];
+  if (kind === 'nc') { for (let d = 1; d <= S.n; d++) { const g = groupsOf(d); if (g.length < 2) continue; g.sort((p, q) => q.pop - p.pop || q.units.length - p.units.length); for (let k = 1; k < g.length; k++) list.push(g[k]); } }
+  else { list = groupsOf(0); list.sort((p, q) => p.units.length - q.units.length || p.pop - q.pop); }
+  if (findMark) { findMark.remove(); findMark = null; }
+  if (!list.length) { FIND[kind] = -1; msg(kind === 'nc' ? 'Every district is in one piece.' : 'Nothing is unassigned.', 3000); return; }
+  const at = FIND[kind] = (FIND[kind] + 1) % list.length, g = list[at];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const i of g.units) { x0 = Math.min(x0, bbox[4 * i]); y0 = Math.min(y0, bbox[4 * i + 1]); x1 = Math.max(x1, bbox[4 * i + 2]); y1 = Math.max(y1, bbox[4 * i + 3]); }
+  map.fitBounds([[x0, y0], [x1, y1]], { padding: 140, maxZoom: 14, duration: 500 });
+  const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map);
+  const part = g.units.some(i => S.asg[i] === SPLIT) ? ', part at block level' : '', n = g.units.length;
+  msg(`${kind === 'nc' ? 'District ' + g.d + ' stray piece' : 'Unassigned'} ${at + 1} of ${list.length} · ${fmt(n)} precinct${n > 1 ? 's' : ''}${part} · population ${fmt(g.pop)}`, 8000);
+}
+
 // ---------- map state ----------
 const bgState = (i, s) => map.setFeatureState({ source: 'tx', sourceLayer: 'bg', id: i + 1 }, s);
 // Block shapes exist in two small GeoJSON sources only: 'focus' for the precincts open for editing, and 'pieces' for
@@ -560,6 +585,7 @@ $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 $('base').value = BASE;
 $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };
 let clrArm = 0;
+$('findnc').onclick = () => findNext('nc'); $('findun').onclick = () => findNext('un');
 $('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; setTimeout(() => { e.target.textContent = 'Clear all'; }, 4000); return; }
   clrArm = 0; e.target.textContent = 'Clear all'; exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; if (S.ready) applyAll(); autosave(); };
 $('imp').onclick = () => $('impf').click();
