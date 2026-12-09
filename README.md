@@ -61,6 +61,17 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Goals
+
+The Goals panel turns a few targets into three tiers for either party: how many packs to draw and how lopsided they
+must be, how many mid seats to hold at the floor, and how many reach seats to try at a lower floor.
+
+It sorts precincts from the other party's best to your party's best. The first P districts' worth of people, plus the
+pack slack, is the pack target. The votes left over, shared among the other seats, are what those seats can average,
+and that is compared with what the floors need. "Most that fit" picks the largest seat count that works. The result
+is an upper bound: it ignores geography, contiguity and county rules. The panel also counts the districts you have
+drawn in each tier, and the Monitor reads from the chosen party's side.
+
 ## Texas House mode
 
 The County rule panel turns on a check of the Texas House county-line rule (Tex. Const. art. III, s. 26, as read in

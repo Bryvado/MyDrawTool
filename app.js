@@ -119,7 +119,7 @@ function drawLabels() {
     for (let d = 1; d < n; d++) if (best[d] >= 0) { const i = best[d]; feats.push({ type: 'Feature', properties: { n: String(d) }, geometry: { type: 'Point', coordinates: [(bbox[4 * i] + bbox[4 * i + 2]) / 2, (bbox[4 * i + 1] + bbox[4 * i + 3]) / 2] } }); } }
   src.setData({ type: 'FeatureCollection', features: feats });
 }
-function countPieces() { scheduleLabels(); houseTally(S.ready && !!HOUSE.st); checkFind();
+function countPieces() { scheduleLabels(); houseTally(S.ready && !!HOUSE.st); checkFind(); if (GOALS.out && !$('w-goals').hidden) drawGoals();
   pieces.fill(0); const lists = []; for (let d = 0; d <= S.n; d++) lists.push([]);
   const sets = new Map();
   for (let i = 0; i < NB; i++) { const a = S.asg[i]; if (a === SPLIT) { const st = new Set(S.ov.get(i)); sets.set(i, st); for (const d of st) if (d && d <= S.n) lists[d].push(i); } else if (a && a <= S.n) lists[a].push(i); }
@@ -159,6 +159,48 @@ function findNext(kind) {
   const el = document.createElement('div'); el.className = 'findmark'; findMark = new maplibregl.Marker({ element: el }).setLngLat([(x0 + x1) / 2, (y0 + y1) / 2]).addTo(map); findWhat = { kind, d: g.d, units: g.units.slice() };
   const part = g.units.some(i => S.asg[i] === SPLIT) ? ', part at block level' : '', n = g.units.length;
   msg(`${kind === 'nc' ? 'District ' + g.d + ' stray piece' : 'Unassigned'} ${at + 1} of ${list.length} · ${fmt(n)} precinct${n > 1 ? 's' : ''}${part} · population ${fmt(g.pop)}`, 8000);
+}
+
+// ---------- goals: pack, mid and reach targets for either party ----------
+// Sort precincts from the other party's best to this party's best. The first P districts' worth of people, plus a slack,
+// is what a pack can be. The votes left over, shared among the other seats, are what those seats can average.
+const GOALS = { party: 'D', reach: 2, rfloor: 0.51, slack: 0.025, seats: 0, key: '', out: null };
+try { Object.assign(GOALS, JSON.parse(localStorage.getItem('usaredraw.goals') || '{}'), { key: '', out: null }); } catch (e) {}
+function goalRow(P, floor) {
+  const n = S.n, W = n - P, ideal = T.total / n, G = GOALS; let lo = 0, hi = NB - 1; const want = P * ideal;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (G.cp[m] < want) lo = m + 1; else hi = m; }
+  const t = P ? G.cT[lo] : 0, pack = P ? G.cA[lo] / Math.max(1, t) + G.slack : 0, avail = (G.totA - pack * t) / Math.max(1, G.totT - t), kr = Math.min(G.reach, W), need = ((W - kr) * floor + kr * G.rfloor) / W;
+  return { P, W, pack, avail, need, spare: avail - need, reach: kr, mid: W - kr };
+}
+function goalCompute() {
+  if (!S.ready) return; const G = GOALS, RP = G.party === 'R', key = S.elec + '|' + S.basis + '|' + G.party, floor = Math.min(0.7, Math.max(0.5, (+$('floor').value || 55) / 100));
+  if (G.key !== key) { const A = RP ? eR : eD, B = RP ? eD : eR, sh = new Float32Array(NB), ord = new Uint32Array(NB); for (let i = 0; i < NB; i++) { ord[i] = i; const v = A[i] + B[i]; sh[i] = v > 0 ? A[i] / v : 0.5; }
+    ord.sort((x, y) => sh[x] - sh[y]); G.cp = new Float64Array(NB); G.cA = new Float64Array(NB); G.cT = new Float64Array(NB); let p = 0, av = 0, tv = 0;
+    for (let k = 0; k < NB; k++) { const i = ord[k]; p += pop[i]; av += A[i]; tv += A[i] + B[i]; G.cp[k] = p; G.cA[k] = av; G.cT[k] = tv; } G.totA = av; G.totT = tv; G.key = key; }
+  const sig = [key, S.n, floor, G.reach, G.rfloor, G.slack, G.seats, T.total].join('|'); if (sig === G.sig && G.out) { if (!$('w-goals').hidden && !S.painting) drawGoals(); return; } G.sig = sig;
+  const rows = []; for (let P = 0; P < S.n; P++) rows.push(goalRow(P, floor));
+  let pick = G.seats ? rows.find(r => r.W === G.seats) : rows.find(r => r.spare >= 0); if (!pick) pick = rows[rows.length - 1];
+  G.out = { rows, pick, pack: pick.pack, floor }; drawGoals();
+}
+function drawGoals() {
+  const G = GOALS, o = G.out, el = $('gbody'); if (!o || !el) return; const RP = G.party === 'R', pn = RP ? 'Rep' : 'Dem', pc = v => (100 * v).toFixed(1), k = o.pick;
+  $('gparty').value = G.party; $('gfloor').value = +(100 * o.floor).toFixed(1); $('greach').value = G.reach; $('grfloor').value = +(100 * G.rfloor).toFixed(1); $('gslack').value = +(100 * G.slack).toFixed(1);
+  const sel = $('gseats'); if (sel.options.length !== S.n + 1) { sel.textContent = ''; sel.add(new Option('Most that fit', 0)); for (let w = S.n; w >= 1; w--) sel.add(new Option(w + ' seats', w)); } sel.value = G.seats;
+  let h = `<div class="tiers"><div class="tier"><span class="lab">Pack</span><span class="big">${plural(k.P, 'district')}</span><span class="cap">${k.P ? `at or under ${pc(k.pack)}% ${pn}` : 'none needed'}</span></div><div class="tier"><span class="lab">Mid</span><span class="big">${plural(k.mid, 'district')}</span><span class="cap">${pc(o.floor)}% ${pn} or more</span></div><div class="tier"><span class="lab">Reach</span><span class="big">${plural(k.reach, 'district')}</span><span class="cap">${pc(G.rfloor)}% ${pn} or more</span></div></div>`;
+  h += `<div><span class="chip ${k.spare >= 0 ? 'ok' : 'warn'}">${k.spare >= 0 ? `Fits with ${(100 * k.spare).toFixed(1)} points to spare` : `${(100 * -k.spare).toFixed(1)} points short`}</span> <span class="cap">An upper bound: it ignores how the precincts are laid out.</span></div>`;
+  h += '<div><div class="lab">Other seat counts</div><div class="alt">'; const at = o.rows.indexOf(k);
+  for (let j = Math.max(0, at - 2); j <= Math.min(o.rows.length - 1, at + 3); j++) { const r = o.rows[j], c = r === k ? ' pick' : ''; h += `<span class="${c}" data-w="${r.W}">${plural(r.W, 'seat')}, ${plural(r.P, 'pack')}</span><span class="${c}" data-w="${r.W}">needs ${pc(r.need)}</span><span class="${c}${r.spare < 0 ? ' short' : ''}" data-w="${r.W}">${(100 * Math.abs(r.spare)).toFixed(1)} ${r.spare < 0 ? 'short' : 'spare'}</span>`; }
+  h += '</div></div>'; let np = 0, nm = 0, nr = 0, nb = 0;
+  for (let d = 1; d <= S.n; d++) { const v = T.D[d] + T.R[d]; if (v < 0.5) continue; const s = (RP ? T.R[d] : T.D[d]) / v; if (s >= o.floor) nm++; else if (s >= G.rfloor) nr++; else if (s <= k.pack + 0.05) np++; else nb++; }
+  h += `<div class="row"><span class="lab">As drawn</span><span class="chip">${plural(np, 'pack')}</span><span class="chip">${nm} mid</span><span class="chip">${nr} reach</span><span class="chip${nb ? ' warn' : ''}">${nb} between tiers</span></div>`;
+  el.innerHTML = h;
+}
+function goalSet() {
+  const G = GOALS, num = (id, d) => { const x = +$(id).value; return isFinite(x) ? x : d; };
+  G.party = $('gparty').value; G.reach = Math.max(0, Math.round(num('greach', 2))); G.rfloor = Math.min(0.7, Math.max(0.5, num('grfloor', 51) / 100)); G.slack = Math.min(0.2, Math.max(0, num('gslack', 2.5) / 100)); G.seats = +$('gseats').value || 0;
+  $('floor').value = Math.min(70, Math.max(50, num('gfloor', 55)));
+  try { localStorage.setItem('usaredraw.goals', JSON.stringify({ party: G.party, reach: G.reach, rfloor: G.rfloor, slack: G.slack, seats: G.seats })); localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {}
+  goalCompute(); allDirty = true; schedule();
 }
 
 // ---------- Texas House county rule ----------
@@ -344,33 +386,34 @@ function render() {
   allDirty = false; dirtyD.clear();
   let w50 = 0, w55 = 0, mn = Infinity, mx = -Infinity, drawn = 0, split = 0;
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
-    const v = T.D[d] + T.R[d], sh = v ? T.D[d] / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
+    const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
   const un = Math.max(0, T.P[0]);
   $('sum').innerHTML = `<span>Ideal <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
-  renderMonitor(ideal, tol);
+  goalCompute(); renderMonitor(ideal, tol);
 }
 // ---------- plan monitor (top-left of the map) ----------
 // Seat ladder: every district as a dot on one Democratic-share axis. Swing line: seats that survive a uniform shift.
 // Bullets: the selected district against its population and share targets.
 const MW = 316, XS = s => 10 + (Math.min(0.75, Math.max(0.15, s)) - 0.15) / 0.6 * (MW - 20);
 function renderMonitor(ideal, tol) {
-  const floor = Math.min(0.7, Math.max(0.5, (+$('floor').value || 55) / 100)), ds = [];
+  const floor = Math.min(0.7, Math.max(0.5, (+$('floor').value || 55) / 100)), ds = [], RP = GOALS.party === 'R', own = s => RP ? 1 - s : s, PX = v => XS(own(v)), wx = Math.min(PX(0.35), PX(0.5)), ww = Math.abs(PX(0.5) - PX(0.35));
   for (let d = 1; d <= S.n; d++) { const p = T.P[d], v = T.D[d] + T.R[d]; if (p > 0.5 && v > 0.5) ds.push({ d, s: T.D[d] / v, part: p < 0.5 * ideal }); }
   ds.sort((a, b) => a.s - b.s);
   if (!$('mon').hidden) {
   const r = ds.length > 60 ? 2.3 : 3.4, step = 2 * r + 0.8, lv = []; let maxL = 0;
   for (const q of ds) { q.x = XS(q.s); let l = 0; while (lv.some(o => o.l === l && Math.abs(o.x - q.x) < step)) l++; q.l = l; lv.push(q); if (l > maxL) maxL = l; }
   const base = 12 + maxL * step + r, H = base + r + 18; let g = '', cnt = [0, 0, 0, 0];
-  g += `<rect class="waste" x="${XS(0.35)}" y="4" width="${XS(0.5) - XS(0.35)}" height="${base + r - 3}"/>`;
+  g += `<rect class="waste" x="${wx}" y="4" width="${ww}" height="${base + r - 3}"/>`;
   g += `<line class="ax" x1="10" x2="${MW - 10}" y1="${base + r + 1}" y2="${base + r + 1}"/>`;
   for (const tk of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]) g += `<text x="${XS(tk)}" y="${H - 3}" text-anchor="middle">${Math.round(tk * 100)}</text>`;
-  g += `<line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="2" y2="${base + r + 1}"/><line class="flr" x1="${XS(floor)}" x2="${XS(floor)}" y1="2" y2="${base + r + 1}"/>`;
-  for (const q of ds) { cnt[q.s < 0.35 ? 0 : q.s < 0.5 ? 1 : q.s < floor ? 2 : 3]++;
+  g += `<line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="2" y2="${base + r + 1}"/><line class="flr" x1="${PX(floor)}" x2="${PX(floor)}" y1="2" y2="${base + r + 1}"/>`;
+  if (GOALS.out) for (const [v, nm] of [[GOALS.out.pack, 'Pack target'], [GOALS.rfloor, 'Reach floor']]) g += `<line class="gl" x1="${PX(v)}" x2="${PX(v)}" y1="2" y2="${base + r + 1}"><title>${nm}: ${(100 * v).toFixed(1)}% ${RP ? 'Rep' : 'Dem'}</title></line>`;
+  for (const q of ds) { const o = own(q.s); cnt[o < 0.35 ? 0 : o < 0.5 ? 1 : o < floor ? 2 : 3]++;
     g += `<circle data-d="${q.d}" cx="${q.x.toFixed(1)}" cy="${(base - q.l * step).toFixed(1)}" r="${q.d === S.cur ? r + 1.2 : r}" class="dot${q.part ? ' part' : ''}${q.d === S.cur ? ' cur' : ''}"${q.d === S.cur ? ` style="stroke:${color(q.d)}"` : ''}><title>District ${q.d}: ${(100 * q.s).toFixed(1)}%</title></circle>`; }
   const lad = $('ladder'); lad.setAttribute('viewBox', `0 0 ${MW} ${H}`); lad.innerHTML = g;
   $('ladcap').innerHTML = `<span><b>${cnt[0]}</b> packed</span><span><b>${cnt[1]}</b> wasted, 35 to 50</span><span><b>${cnt[2]}</b> thin</span><span><b>${cnt[3]}</b> at ${Math.round(floor * 100)}+</span>`;
   // swing line
-  const K = 8, n = S.n, sx = k => 22 + k * (MW - 44) / K, sy = c => 46 - c / n * 34, held = []; for (let k = 0; k <= K; k++) held.push(ds.filter(q => q.s - k / 100 > 0.5).length);
+  const K = 8, n = S.n, sx = k => 22 + k * (MW - 44) / K, sy = c => 46 - c / n * 34, held = []; for (let k = 0; k <= K; k++) held.push(ds.filter(q => own(q.s) - k / 100 > 0.5).length); $('swcap').textContent = `Seats held if the state swings ${RP ? 'Democratic' : 'Republican'}, in points`;
   let s = `<line class="maj" x1="14" x2="${MW - 8}" y1="${sy(Math.floor(n / 2) + 1)}" y2="${sy(Math.floor(n / 2) + 1)}"/><text x="14" y="${sy(Math.floor(n / 2) + 1) + 10}">majority ${Math.floor(n / 2) + 1}</text>`;
   let pth = `M${sx(0)},${sy(held[0])}`; for (let k = 1; k <= K; k++) pth += `H${sx(k)}V${sy(held[k])}`;
   s += `<path class="sw" d="${pth}"/>`;
@@ -386,8 +429,8 @@ function renderMonitor(ideal, tol) {
   $('curt').innerHTML = `<span class="sw" style="background:${color(d)}"></span>District ${d}`;
   $('curpop').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="band" x="${px(ideal * (1 - tol))}" y="2" width="${Math.max(1.5, px(ideal * (1 + tol)) - px(ideal * (1 - tol)))}" height="14"/><rect class="bar${inTol ? ' ok' : ''}" x="10" y="6.5" width="${px(p) - 10}" height="5"/><line class="ref" x1="${px(ideal)}" x2="${px(ideal)}" y1="1" y2="17"/>`;
   $('curpopt').textContent = p < 0.5 ? 'empty' : `${fmt(p)} · ${inTol ? 'within limit' : fmt(Math.abs(diff)) + (diff < 0 ? ' short' : ' over')}`;
-  $('cursh').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="waste" x="${XS(0.35)}" y="5" width="${XS(0.5) - XS(0.35)}" height="8"/><line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="1" y2="17"/><line class="flr" x1="${XS(floor)}" x2="${XS(floor)}" y1="1" y2="17"/>` + (isNaN(sh) ? '' : `<circle class="dot cur" cx="${XS(sh)}" cy="9" r="4.6" style="stroke:${color(d)}"/>`);
-  $('cursht').textContent = isNaN(sh) ? 'no votes yet' : `${(100 * sh).toFixed(1)}% Dem · ${sh >= floor ? 'at floor' : (100 * (floor - sh)).toFixed(1) + ' under floor'}`;
+  $('cursh').innerHTML = `<rect class="trk" x="10" y="5" width="${MW - 20}" height="8"/><rect class="waste" x="${wx}" y="5" width="${ww}" height="8"/><line class="ref" x1="${XS(0.5)}" x2="${XS(0.5)}" y1="1" y2="17"/><line class="flr" x1="${PX(floor)}" x2="${PX(floor)}" y1="1" y2="17"/>` + (isNaN(sh) ? '' : `<circle class="dot cur" cx="${XS(sh)}" cy="9" r="4.6" style="stroke:${color(d)}"/>`);
+  $('cursht').textContent = isNaN(sh) ? 'no votes yet' : `${(100 * own(sh)).toFixed(1)}% ${RP ? 'Rep' : 'Dem'} · ${own(sh) >= floor ? 'at floor' : (100 * (floor - own(sh))).toFixed(1) + ' under floor'}`;
   $('dpop').textContent = p < 0.5 ? 'Empty' : `${fmt(p)} · ${diff >= 0 ? '+' : '−'}${(100 * Math.abs(diff) / ideal).toFixed(2)}%`;
   $('dshare').textContent = isNaN(sh) ? 'No votes' : (100 * sh).toFixed(1) + '%'; $('delec').textContent = $('elec').selectedOptions[0] ? $('elec').selectedOptions[0].textContent.replace(/ · [\d.]+%$/, '') : '';
   $('dlock').checked = !!S.locked[d]; if (!S.painting) scheduleDrawer();
@@ -784,6 +827,8 @@ $('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
 $('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
+for (const id of ['gparty', 'gfloor', 'greach', 'grfloor', 'gslack', 'gseats']) $(id).onchange = goalSet;
+$('gbody').onclick = e => { const r = e.target.closest('[data-w]'); if (r) { $('gseats').value = r.dataset.w; goalSet(); } };
 $('house').onchange = e => setHouse(e.target.checked);
 $('hvar').onchange = e => { HOUSE.v = Math.min(0.2, Math.max(0.005, (+e.target.value || 5) / 100)); if (HOUSE.on) setHouse(true); else drawHousePanel(); };
 $('hbody').onclick = e => { const r = e.target.closest('[data-k]'); if (r) jumpCounty(+r.dataset.k); };
