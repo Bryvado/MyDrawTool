@@ -570,7 +570,7 @@ function addLayers(base) {
   map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'focus-line', type: 'line', source: 'focuslines', paint: { 'line-color': C.line, 'line-opacity': 0.55, 'line-width': 0.7 } }, before);
   map.addLayer({ id: 'edge-thin', type: 'line', source: 'tx', 'source-layer': 'edge', minzoom: 10, paint: { 'line-color': C.thin, 'line-width': 0.4 } }, before);
-  map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', paint: { 'line-color': C.cty, 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 1.2] } }, before);
+  map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', layout: { visibility: $('ctyb').checked ? 'visible' : 'none' }, paint: { 'line-color': C.cty, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 10, 1.6] } }, before);
   map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
@@ -629,7 +629,8 @@ async function start() {
 // ---------- controls ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b)); if (map) map.getCanvas().style.cursor = S.tool === 'pan' ? '' : 'crosshair'; });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
-try { $('dlabels').checked = localStorage.getItem('txpainter.dlabels') !== '0'; } catch (e) {}
+try { $('dlabels').checked = localStorage.getItem('txpainter.dlabels') !== '0'; $('ctyb').checked = localStorage.getItem('txpainter.ctyb') !== '0'; } catch (e) {}
+$('ctyb').onchange = e => { try { localStorage.setItem('txpainter.ctyb', e.target.checked ? '1' : '0'); } catch (x) {} if (map.getLayer('cty-line')) map.setLayoutProperty('cty-line', 'visibility', e.target.checked ? 'visible' : 'none'); };
 $('dlabels').onchange = e => { try { localStorage.setItem('txpainter.dlabels', e.target.checked ? '1' : '0'); } catch (x) {} drawLabels(); };
 try { const o = JSON.parse(localStorage.getItem('txpainter.opacity2') || 'null'); if (o) { $('op').value = o[0]; $('oplean').value = o[1]; $('opline').value = o[2]; if (o[3]) $('leanmode').value = o[3]; if (o[4]) $('mult').value = o[4]; } } catch (e) {}
 for (const id of ['op', 'oplean', 'opline']) $(id).oninput = () => setView(S.view);
