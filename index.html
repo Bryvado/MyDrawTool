@@ -113,13 +113,14 @@
 
 <section class="win" id="w-opt" data-title="Paint options" data-w="250" hidden>
   <div class="col"><label><input id="onlyun" type="checkbox"> Only unassigned</label>
-  <label title="When you double-click a precinct to edit its blocks, open the precincts next to it too"><input id="nbr" type="checkbox"> Split with neighbours</label></div>
+  <label title="When you double-click a precinct to edit its blocks, open the precincts next to it too"><input id="nbr" type="checkbox"> Split with neighbours</label>
+  <label title="While a precinct's blocks are open, a single click outside does nothing and a double-click outside closes them"><input id="dblout" type="checkbox"> Double-click to leave block editing</label></div>
 </section>
 
 <section class="win" id="w-help" data-title="Help" data-w="340" hidden>
   <dl id="help">
     <dt>Drag</dt><dd>Paint precincts with the selected district.</dd>
-    <dt>Double-click</dt><dd>Open a precinct's blocks. Reconsolidate, Esc or a click outside closes them.</dd>
+    <dt>Double-click</dt><dd>Open a precinct's blocks. Reconsolidate, Esc or a click outside closes them; Paint options can make that a double-click.</dd>
     <dt>Ctrl-drag</dt><dd>Box select: takes everything it touches.</dd>
     <dt>Alt-drag</dt><dd>Lasso select.</dd>
     <dt>Space</dt><dd>Hold to pan.</dd>
