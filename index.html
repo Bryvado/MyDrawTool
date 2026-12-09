@@ -9,7 +9,7 @@
 </head>
 <body>
 <div id="app">
-  <div id="map"><svg id="sel"></svg><div id="msg"></div><div id="hover">Loading</div>
+  <div id="map"><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div>
     <div id="mon">
       <div class="monh"><b>Plan monitor</b><label for="floor">Floor %</label><input id="floor" type="number" min="50" max="70" step="0.5" value="55"><button id="montog">Hide</button></div>
       <div class="monb">
@@ -69,6 +69,7 @@
         <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
         <button id="exp">Export block file</button>
         <button id="clr">Clear all</button>
+        <select id="base" title="Background map"><option value="plain">Plain background</option><option value="streets">OSM streets</option></select>
         <button id="theme">Dark mode</button>
       </div>
       <div class="row">
@@ -77,7 +78,7 @@
         <select id="pload"><option value="">Load plan</option></select>
         <button id="pdel">Delete</button>
       </div>
-      <div id="help">Drag to paint precincts. Click one already in the selected district to erase it. Double-click a precinct to edit its blocks, then click outside it or press Esc. Ctrl-drag for a box, Alt-drag for a lasso. Space pans. Up and Down change district. [ and ] resize the brush.</div>
+      <div id="help">Drag to paint precincts. Click one already in the selected district to erase it. Double-click a precinct to edit its blocks, then press Reconsolidate. Ctrl-drag for a box, Alt-drag for a lasso. Space pans. Up and Down change district. [ and ] resize the brush.</div>
     </div>
     <div id="sum"></div>
     <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody></table></div>

@@ -22,7 +22,9 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 - The base unit is the precinct: the 9,007 Texas precincts DRA uses. Paint level can also be set to County.
 - Clicking or dragging from a precinct already in the selected district erases instead of painting.
 - **Double-click a precinct to edit its blocks.** Its census blocks appear at whatever zoom you are at, and the brush,
-  box and lasso then work on those blocks. Click outside the precinct or press Esc to finish.
+  box and lasso then work on those blocks. A Reconsolidate button floats beside them: press it (or click outside, or
+  press Esc) to close the block view. A precinct you divided is then redrawn as pieces, with the district border
+  following the new line at every zoom.
   Tick "Split with neighbours" to open the precincts next to it at the same time.
 - Hold Ctrl and drag to select everything a box touches. Hold Alt and drag to draw a lasso, which takes the units
   whose centres fall inside it. Either one paints the selected district, or erases if the Erase tool is active.
@@ -40,7 +42,9 @@ Three layers are drawn, each with its own opacity slider:
   Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
 - **Borders**: district outlines.
 
-The Dark mode button switches the interface and the basemap. Opacities and theme are remembered.
+The background can be a plain map or an OpenStreetMap street map (OpenFreeMap's Liberty style). On the street map the
+shading is drawn under the roads so streets stay readable. The Dark mode button switches the interface and the plain
+background. Opacities, background and theme are remembered.
 
 ## Plan monitor
 
@@ -66,7 +70,7 @@ A plan drawn in DRA comes in exactly: a precinct DRA split is stored block by bl
 | File | Contents |
 |---|---|
 | `texas.pmtiles` | Vector tiles, zoom 4 to 12: precincts, their shared borders, counties, county label points |
-| `blocks.pmtiles` | Vector tiles at zoom 12: all 668,757 census blocks. Read only for precincts being edited or already split |
+| `blocks.pmtiles` | Vector tiles at zoom 12: all 668,757 census blocks. Never added to the map; read tile by tile for precincts being edited or already split |
 | `columns.bin` | One Float32 column per precinct for each population and election field |
 | `blk_columns.bin` | The same columns per block |
 | `unit_start.bin`, `blk_geoid.bin` | Which blocks belong to each precinct, and their GEOIDs |
@@ -109,7 +113,8 @@ two layers line up exactly.
 
 ## Limits
 
-- Borders inside a split precinct are shown by block colour while it is open, and by a dashed outline otherwise.
+- The outer edge of a split precinct is dashed where it shares a district with its neighbour, because the painter
+  does not know which of its blocks touch that neighbour.
 - The piece count treats a split precinct as part of every district it holds, so a district joined only through a
   thin run of blocks is counted as joined. DRA remains the check for strict contiguity.
 - Contiguity is judged on shared land borders. Precincts that touch only across water count as apart.

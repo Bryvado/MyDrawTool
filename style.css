@@ -64,3 +64,5 @@ td:last-child,th:last-child{text-align:center}
 .lk{margin:0;vertical-align:-2px}
 #sel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 #sel rect,#sel polygon{fill:rgba(128,128,128,.2);stroke:var(--ink);stroke-width:1.2;stroke-dasharray:4 3}
+#recon{position:absolute;display:none;z-index:3;background:var(--on-bg);color:var(--on-ink);border-color:var(--on-bg);box-shadow:0 2px 8px rgba(0,0,0,.3);white-space:nowrap}
+#recon:hover{opacity:.9;background:var(--on-bg)}

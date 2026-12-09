@@ -32,10 +32,11 @@ try { THEME = localStorage.getItem('txpainter.theme') || (matchMedia('(prefers-c
 document.documentElement.dataset.theme = THEME;
 const PAL = { light: { line: '#111', thin: 'rgba(40,40,40,0.22)', thin2: 'rgba(40,40,40,0.35)', cty: '#333', lab: '#222', halo: '#fff', faint: 'rgba(120,120,120,0.06)', empty: 'rgba(255,255,255,0.75)', blank: '#f4f4f2' },
   dark: { line: '#f2f2f2', thin: 'rgba(230,230,230,0.22)', thin2: 'rgba(230,230,230,0.35)', cty: '#c9ced6', lab: '#e8e8e8', halo: '#111', faint: 'rgba(200,200,200,0.07)', empty: 'rgba(40,44,52,0.8)', blank: '#15181d' } };
-let C = PAL[THEME], FAINT = C.faint;
+let C = PAL[THEME], FAINT = C.faint, BASE = 'plain';
+try { BASE = localStorage.getItem('txpainter.base') || 'plain'; } catch (e) {}
 async function loadStyle() {
   let style = null, base = true;
-  try { const r = await fetch(THEME === 'dark' ? (CFG.basemapDark || CFG.basemap) : CFG.basemap); if (r.ok) style = await r.json(); } catch (e) {}
+  try { const r = await fetch(BASE === 'streets' ? (CFG.basemapStreets || CFG.basemap) : THEME === 'dark' ? (CFG.basemapDark || CFG.basemap) : CFG.basemap); if (r.ok) style = await r.json(); } catch (e) {}
   if (!style) { base = false; style = { version: 8, sources: {}, layers: [{ id: 'blank', type: 'background', paint: { 'background-color': C.blank } }] }; msg('Basemap unavailable. County lines only.', 6000); }
   return { style, base };
 }
@@ -83,17 +84,23 @@ function countPieces() {
 
 // ---------- map state ----------
 const bgState = (i, s) => map.setFeatureState({ source: 'tx', sourceLayer: 'bg', id: i + 1 }, s);
-// Blocks of focused precincts live in the small 'focus' GeoJSON source; blocks of other split precincts are coloured in the block tiles.
-const FOCUS = new Set(), focusBlocks = new Set();
-const tileBlk = (b, s) => map.setFeatureState({ source: 'blk', sourceLayer: 'blk', id: b + 1 }, s);
-const blkState = (b, s) => { if (focusBlocks.has(b)) map.setFeatureState({ source: 'focus', id: b + 1 }, s); else tileBlk(b, s); };
+// Block shapes exist in two small GeoJSON sources only: 'focus' for the precincts open for editing, and 'pieces' for
+// precincts that are split between districts. GEO caches each precinct's block shapes once fetched.
+const FOCUS = new Set(), focusBlocks = new Set(), GEO = new Map(), PCU = new Set(), pcDirty = new Set(), LINES = new Map();
+const blkState = (b, s) => { if (focusBlocks.has(b)) map.setFeatureState({ source: 'focus', id: b + 1 }, s); else { map.setFeatureState({ source: 'pieces', id: b + 1 }, s); pcDirty.add(blkBG[b]); } };
 function setEdge(e, on) { if (edgeOn[e] === on) return; edgeOn[e] = on; map.setFeatureState({ source: 'tx', sourceLayer: 'edge', id: e + 1 }, { on }); }
+function unitHas(i, d) { const a = S.asg[i]; if (a !== SPLIT) return a === d; const v = S.ov.get(i); for (let k = 0; k < v.length; k++) if (v[k] === d) return true; return false; }
+// Border between two precincts: 1 = solid (no district in common), 2 = dashed (a split precinct shares a district with its neighbour), 0 = none.
+function edgeVal(a, b) {
+  const sa = S.asg[a] === SPLIT, sb = S.asg[b] === SPLIT; if (!sa && !sb) return S.asg[a] !== S.asg[b] ? 1 : 0;
+  if (!sa) return unitHas(b, S.asg[a]) ? 2 : 1; const v = S.ov.get(a); for (let k = 0; k < v.length; k++) if (unitHas(b, v[k])) return 2; return 1;
+}
 function setDisp(i, d, split) {
   disp[i] = d; bgState(i, { d, split });
-  for (let k = adjStart[i]; k < adjStart[i + 1]; k++) { const j = adjNbr[k]; setEdge(adjEdge[k], split || S.asg[j] === SPLIT ? 2 : disp[j] !== d ? 1 : 0); }
+  for (let k = adjStart[i]; k < adjStart[i + 1]; k++) setEdge(adjEdge[k], edgeVal(i, adjNbr[k]));
 }
 function plurality(i, v) { const w = new Map(), s = bStart[i]; let best = v[0], bw = -1; for (let k = 0; k < v.length; k++) { const x = (w.get(v[k]) || 0) + bpop[s + k] + 1e-3; w.set(v[k], x); if (x > bw) { bw = x; best = v[k]; } } return best; }
-function clearBlocks(i) { if (FOCUS.has(i)) return; for (let b = bStart[i]; b < bStart[i + 1]; b++) map.removeFeatureState({ source: 'blk', sourceLayer: 'blk', id: b + 1 }); }
+function clearBlocks(i) { pcDirty.add(i); }
 function setBG(i, d) {
   const o = S.asg[i]; if (o === d) return;
   if (o === SPLIT) { const v = S.ov.get(i), s = bStart[i];
@@ -108,26 +115,25 @@ function setBlock(b, d) {
   const i = blkBG[b], s = bStart[i], k = b - s; let v = S.ov.get(i);
   const cur = v ? v[k] : S.asg[i]; if (cur === d) return;
   if (S.stroke) S.stroke.push({ b, o: cur });
-  if (!v) { const o = S.asg[i]; v = new Uint16Array(bStart[i + 1] - s).fill(o); S.ov.set(i, v); S.asg[i] = SPLIT; for (let x = 0; x < v.length; x++) blkState(s + x, { d: o }); }
+  if (!v) { const o = S.asg[i]; v = new Uint16Array(bStart[i + 1] - s).fill(o); S.ov.set(i, v); S.asg[i] = SPLIT; for (let x = 0; x < v.length; x++) blkState(s + x, { d: o }); pcDirty.add(i); }
   v[k] = d; T.P[cur] -= bpop[b]; T.P[d] += bpop[b]; T.D[cur] -= bD[b]; T.D[d] += bD[b]; T.R[cur] -= bR[b]; T.R[d] += bR[b]; dirtyD.add(cur); dirtyD.add(d);
   let same = true; for (let x = 1; x < v.length; x++) if (v[x] !== v[0]) { same = false; break; }
   if (same) { S.ov.delete(i); S.asg[i] = v[0]; clearBlocks(i); setDisp(i, v[0], false); } else { blkState(b, { d }); setDisp(i, plurality(i, v), true); }
 }
 function applyAll() {
-  map.removeFeatureState({ source: 'blk', sourceLayer: 'blk' });
   for (let i = 0; i < NB; i++) { const a = S.asg[i];
     if (a === SPLIT) { const v = S.ov.get(i), s = bStart[i]; disp[i] = plurality(i, v); bgState(i, { d: disp[i], split: true }); for (let k = 0; k < v.length; k++) blkState(s + k, { d: v[k] }); }
     else { disp[i] = a; bgState(i, { d: a, split: false }); if (FOCUS.has(i)) for (let b = bStart[i]; b < bStart[i + 1]; b++) blkState(b, { d: a }); } }
-  const ne = edges.length / 2; for (let e = 0; e < ne; e++) { const a = edges[2 * e], b = edges[2 * e + 1]; edgeOn[e] = 9; setEdge(e, S.asg[a] === SPLIT || S.asg[b] === SPLIT ? 2 : disp[a] !== disp[b] ? 1 : 0); }
-  recount(); countPieces(); schedule(); refreshMargin(true); syncBlk();
+  const ne = edges.length / 2; for (let e = 0; e < ne; e++) { const a = edges[2 * e], b = edges[2 * e + 1]; edgeOn[e] = 9; setEdge(e, edgeVal(a, b)); }
+  for (const i of S.ov.keys()) pcDirty.add(i);
+  recount(); countPieces(); schedule(); refreshMargin(true); schedulePieces();
 }
 // sh = Democratic share; nd = net Democratic votes per square km (negative when Republican).
 function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; bgState(i, { sh: v > 0 ? eD[i] / v : -1, nd: area[i] > 0 ? (eD[i] - eR[i]) / area[i] : 0 }); } }
-function syncBlk() { if (S.ready) map.setLayoutProperty('blk-fill', 'visibility', S.ov.size ? 'visible' : 'none'); }
 // In the margin view a district's colour follows its running share, so the colours are refreshed as totals move.
 let marginT = 0;
 function refreshMargin(force) { if (S.view !== 'margin' || !S.ready) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now;
-  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('blk-fill', 'fill-color', matchExpr(CLEAR, marginColor)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, marginColor)); }
+  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr(C.empty, marginColor)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, marginColor)); }
 const ON = ['to-number', ['feature-state', 'on'], 0];
 // Three independent layers: precinct shading underneath, district fill over it, borders on top. Each has its own opacity.
 function setView(v) {
@@ -139,11 +145,12 @@ function setView(v) {
   map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['min', 1, ['*', k, ['sqrt', ['abs', ND]]]]] : lo);
   const FOC = ['boolean', ['feature-state', 'focus'], false];
   map.setPaintProperty('bg-fill', 'fill-color', matchExpr(lo > 0 ? CLEAR : FAINT, fn));
-  map.setPaintProperty('bg-fill', 'fill-opacity', ['step', ['zoom'], ['case', FOC, 0, op], BLKZ, ['case', ['any', FOC, ['boolean', ['feature-state', 'split'], false]], 0, op]]);
+  map.setPaintProperty('bg-fill', 'fill-opacity', ['case', ['any', FOC, ['boolean', ['feature-state', 'pc'], false]], 0, op]);
   map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, fn));
   map.setPaintProperty('focus-fill', 'fill-opacity', Math.max(op, 0.45));
-  map.setPaintProperty('blk-fill', 'fill-color', matchExpr(CLEAR, fn));
-  map.setPaintProperty('blk-fill', 'fill-opacity', op);
+  map.setPaintProperty('pc-fill', 'fill-color', matchExpr(C.empty, fn));
+  map.setPaintProperty('pc-fill', 'fill-opacity', op);
+  map.setPaintProperty('pc-line', 'line-opacity', bo);
   map.setPaintProperty('edge-on', 'line-opacity', ['match', ON, 1, bo, 0]);
   map.setPaintProperty('edge-split', 'line-opacity', ['match', ON, 2, 0.55 * bo, 0]);
   marginT = performance.now();
@@ -271,27 +278,70 @@ function decodeTile(buf, z, x, y, want) {
 }
 async function tileBytes(z, x, y) { const r = await PM.getZxy(z, x, y); if (!r || !r.data) return null; let d = r.data; const h = new Uint8Array(d, 0, 2);
   if (h[0] === 0x1f && h[1] === 0x8b) d = await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); return d; }
+// Fetch and cache the block shapes of the given precincts.
+async function fetchUnits(units) {
+  const need = units.filter(i => !GEO.has(i)); if (!need.length) return;
+  const z = BLKZ, n = Math.pow(2, z), tiles = new Set(), bucket = new Map(need.map(i => [i, []]));
+  const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+  for (const i of need) { const x0 = tx(bbox[4 * i]), x1 = tx(bbox[4 * i + 2]), y0 = ty(bbox[4 * i + 3]), y1 = ty(bbox[4 * i + 1]); for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.add(x + '/' + y); }
+  const list = [...tiles], want = b => bucket.has(blkBG[b]); let at = 0;
+  const run = async () => { while (at < list.length) { const [x, y] = list[at++].split('/').map(Number), d = await tileBytes(z, x, y); if (d) for (const f of decodeTile(d, z, x, y, want)) bucket.get(blkBG[f.id - 1]).push(f); } };
+  await Promise.all(Array.from({ length: 8 }, run));
+  for (const [i, f] of bucket) GEO.set(i, f);
+}
+function tilesFor(i) { const n = Math.pow(2, BLKZ), tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+  return (tx(bbox[4 * i + 2]) - tx(bbox[4 * i]) + 1) * (ty(bbox[4 * i + 1]) - ty(bbox[4 * i + 3]) + 1); }
+// District borders inside one split precinct: block edges whose two sides are in different districts.
+function unitLines(i) {
+  const v = S.ov.get(i), s = bStart[i], seen = new Map(), out = [], key = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
+  for (const f of GEO.get(i)) { const d = v[f.id - 1 - s], g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    for (const poly of polys) for (const ring of poly) for (let k = 0; k < ring.length - 1; k++) { const a = key(ring[k]), b = key(ring[k + 1]), kk = a < b ? a + '|' + b : b + '|' + a, o = seen.get(kk);
+      if (o === undefined) seen.set(kk, d); else if (o !== d && o !== -1) { out.push([ring[k], ring[k + 1]]); seen.set(kk, -1); } } }
+  return out;
+}
+// Redraw the split precincts as pieces: each block filled with its district, borders sewn along the new lines.
+let pcT = 0, pcBusy = false;
+function schedulePieces() { clearTimeout(pcT); pcT = setTimeout(rebuildPieces, 40); }
+async function rebuildPieces() {
+  if (!S.ready || pcBusy) { if (pcBusy) schedulePieces(); return; }
+  const target = [], missing = []; for (const i of S.ov.keys()) { if (FOCUS.has(i)) continue; if (GEO.has(i)) target.push(i); else if (tilesFor(i) <= 600) missing.push(i); }
+  if (missing.length) { pcBusy = true; if (missing.length > 20) msg(`Stitching ${fmt(missing.length)} split precincts`);
+    try { await fetchUnits(missing); } catch (e) { console.error(e); } pcBusy = false; if (missing.length > 20) msg(''); if (missing.some(i => GEO.has(i))) { for (const i of missing) pcDirty.add(i); schedulePieces(); } if (!target.length) return; }
+  const same = target.length === PCU.size && target.every(i => PCU.has(i)); if (same && !pcDirty.size) return;
+  const old = new Set(PCU); PCU.clear(); for (const i of target) PCU.add(i);
+  if (!same) { const feats = []; for (const i of target) for (const f of GEO.get(i)) feats.push(f); map.getSource('pieces').setData({ type: 'FeatureCollection', features: feats }); }
+  for (const i of target) if (!old.has(i) || pcDirty.has(i)) { const v = S.ov.get(i), s = bStart[i]; bgState(i, { pc: true }); for (let k = 0; k < v.length; k++) map.setFeatureState({ source: 'pieces', id: s + k + 1 }, { d: v[k] }); LINES.set(i, unitLines(i)); }
+  for (const i of old) if (!PCU.has(i)) { bgState(i, { pc: false }); LINES.delete(i); }
+  pcDirty.clear(); const segs = []; for (const i of target) for (const sg of LINES.get(i) || []) segs.push(sg);
+  map.getSource('pclines').setData({ type: 'FeatureCollection', features: segs.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: segs } }] : [] });
+}
 let focusBusy = false;
+function placeRecon() {
+  const b = $('recon'); if (!FOCUS.size) { b.style.display = 'none'; return; }
+  let x1 = -Infinity, y1 = -Infinity; for (const i of FOCUS) { if (bbox[4 * i + 2] > x1) x1 = bbox[4 * i + 2]; if (bbox[4 * i + 3] > y1) y1 = bbox[4 * i + 3]; }
+  const p = map.project([x1, y1]), box = map.getContainer().getBoundingClientRect();
+  b.style.display = 'block'; b.style.left = Math.max(8, Math.min(box.width - b.offsetWidth - 8, p.x + 10)) + 'px'; b.style.top = Math.max(8, Math.min(box.height - 44, p.y - 34)) + 'px';
+}
+// Close the block view. Precincts left split are redrawn as pieces along the new lines; untouched ones return to whole.
 function exitFocus(quiet) {
   if (!FOCUS.size) return; const units = [...FOCUS]; FOCUS.clear(); focusBlocks.clear();
   if (map.getSource('focus')) { map.removeFeatureState({ source: 'focus' }); map.getSource('focus').setData({ type: 'FeatureCollection', features: [] }); }
-  for (const i of units) { bgState(i, { focus: false }); if (S.asg[i] === SPLIT) { const v = S.ov.get(i), s = bStart[i]; for (let k = 0; k < v.length; k++) tileBlk(s + k, { d: v[k] }); } }
-  syncBlk(); if (!quiet) msg('');
+  for (const i of units) { bgState(i, { focus: false }); pcDirty.add(i); }
+  placeRecon(); schedulePieces(); if (!quiet) msg('');
 }
 async function setFocus(units) {
   if (focusBusy) return; focusBusy = true;
   try {
-    exitFocus(true); const z = BLKZ, n = Math.pow(2, z), tiles = new Set();
-    const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
-    for (const i of units) { const x0 = tx(bbox[4 * i]), x1 = tx(bbox[4 * i + 2]), y0 = ty(bbox[4 * i + 3]), y1 = ty(bbox[4 * i + 1]); for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.add(x + '/' + y); }
-    if (tiles.size > 600) { msg('That precinct is too large to open at block level.', 5000); return; }
-    msg('Loading blocks');
-    const inUnit = new Set(units), want = b => inUnit.has(blkBG[b]), feats = [];
-    await Promise.all([...tiles].map(async k => { const [x, y] = k.split('/').map(Number), d = await tileBytes(z, x, y); if (d) for (const f of decodeTile(d, z, x, y, want)) feats.push(f); }));
+    exitFocus(true); units = units.filter(i => tilesFor(i) <= 600);
+    if (!units.length) { msg('That precinct is too large to open at block level.', 5000); return; }
+    if (units.some(i => !GEO.has(i))) msg('Loading blocks');
+    await fetchUnits(units);
+    for (const i of units) { FOCUS.add(i); for (let b = bStart[i]; b < bStart[i + 1]; b++) focusBlocks.add(b); bgState(i, { focus: true, pc: false }); }
+    await rebuildPieces();
+    const feats = []; for (const i of units) for (const f of GEO.get(i)) feats.push(f);
     map.getSource('focus').setData({ type: 'FeatureCollection', features: feats });
-    for (const i of units) { FOCUS.add(i); if (S.asg[i] === SPLIT) for (let b = bStart[i]; b < bStart[i + 1]; b++) map.removeFeatureState({ source: 'blk', sourceLayer: 'blk', id: b + 1 }); for (let b = bStart[i]; b < bStart[i + 1]; b++) focusBlocks.add(b); bgState(i, { focus: true }); }
-    for (const b of focusBlocks) blkState(b, { d: blkDist(b) });
-    msg(`Editing blocks in ${units.length === 1 ? 'precinct ' + (U.names[units[0]] || '') : units.length + ' precincts'}. Click outside or press Esc when done.`);
+    for (const b of focusBlocks) map.setFeatureState({ source: 'focus', id: b + 1 }, { d: blkDist(b) });
+    placeRecon(); msg(`Editing blocks in ${units.length === 1 ? 'precinct ' + (U.names[units[0]] || '') : units.length + ' precincts'}. Press Reconsolidate, click outside or press Esc when done.`);
   } catch (e) { console.error(e); msg('Could not load blocks: ' + e.message, 6000); } finally { focusBusy = false; }
 }
 // ---------- box and lasso selection (Ctrl-drag and Alt-drag) ----------
@@ -328,17 +378,21 @@ function hover(pt) {
   if (FOCUS.size) { const f = query(pt, 0, 'focus-hit'); if (f.length) { const b = f[0].id - 1, i = blkBG[b], d = blkDist(b), vt = bD[b] + bR[b];
     h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · block ${bgeoid[b]}<br>Population ${fmt(bpop[b])} · Dem ${vt > 0.05 ? (100 * bD[b] / vt).toFixed(1) + '%' : 'n/a'} · ${d ? 'District ' + d : 'Unassigned'}`; return; } }
   const f = query(pt, 0, 'bg-hit'); if (!f.length) { h.textContent = 'Hover the map for details'; return; }
+  if (level() === 'county') { const k = U.county[f[0].id - 1], ms = members[k]; let p = 0, d = 0, r = 0; const ds = new Set();
+    for (const j of ms) { p += pop[j]; d += eD[j]; r += eR[j]; const a = S.asg[j]; if (a === SPLIT) for (const x of S.ov.get(j)) ds.add(x); else ds.add(a); }
+    const un = ds.delete(0), list = [...ds].sort((x, y) => x - y);
+    h.innerHTML = `<b>${U.counties[k]} County</b> · ${fmt(ms.length)} precincts<br>Population ${fmt(p)} · Dem ${d + r > 0.05 ? (100 * d / (d + r)).toFixed(1) + '%' : 'n/a'} · ${list.length ? (list.length > 6 ? list.length + ' districts' : 'District' + (list.length > 1 ? 's ' : ' ') + list.join(', ')) + (un ? ', part unassigned' : '') : 'Unassigned'}`; return; }
   const i = f[0].id - 1, v = eD[i] + eR[i], a = S.asg[i];
   h.innerHTML = `<b>${U.counties[U.county[i]]} County</b> · precinct ${U.names[i] || U.ids[i]}<br>Population ${fmt(pop[i])} · Dem ${v > 0.05 ? (100 * eD[i] / v).toFixed(1) + '%' : 'n/a'} · ${a === SPLIT ? 'Split between districts' : a ? 'District ' + a : 'Unassigned'}`;
 }
-function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.stroke.t = performance.now(); S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); syncBlk(); autosave(); }
+function endStroke() { if (!S.painting) return; S.painting = false; if (S.stroke && S.stroke.length) { S.stroke.t = performance.now(); S.undo.push(S.stroke); if (S.undo.length > 300) S.undo.shift(); } S.stroke = null; countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave(); }
 function undo() {
   const s = S.undo.pop(); if (!s) return;
   for (let k = s.length - 1; k >= 0; k--) { const u = s[k];
     if (u.b !== undefined) setBlock(u.b, u.o);
     else if (u.ov) { setBG(u.i, u.ov[0]); const st = bStart[u.i]; for (let x = 0; x < u.ov.length; x++) if (u.ov[x] !== u.ov[0]) setBlock(st + x, u.ov[x]); }
     else setBG(u.i, u.o); }
-  countPieces(); allDirty = true; schedule(); refreshMargin(true); syncBlk(); autosave();
+  countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave();
 }
 
 // ---------- saved plans (IndexedDB) ----------
@@ -375,30 +429,37 @@ function onWorker(e) {
 // ---------- start ----------
 function addLayers(base) {
   map.addSource('tx', { type: 'vector', url: 'pmtiles://' + url('texas.pmtiles') });
-  map.addSource('blk', { type: 'vector', url: 'pmtiles://' + (CFG.blockTiles || url('blocks.pmtiles')) });
+  map.addSource('pieces', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
+  map.addSource('pclines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
   // Sit above the basemap's land, water and roads but under its labels: insert before the first label layer that follows the last non-label layer.
   let before; if (base) { const ls = map.getStyle().layers; let last = -1; ls.forEach((l, k) => { if (l.type !== 'symbol') last = k; }); before = ls[last + 1] && ls[last + 1].id; }
+  // On the street basemap the shading goes under the roads, so streets stay readable through it.
+  let under = before; if (base && BASE === 'streets') { const rd = map.getStyle().layers.find(l => l['source-layer'] === 'transportation' && l.type === 'line'); if (rd) under = rd.id; }
   map.addLayer({ id: 'bg-hit', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
   map.addSource('focus', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 });
-  map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, before);
-  map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
-  map.addLayer({ id: 'blk-fill', type: 'fill', source: 'blk', 'source-layer': 'blk', minzoom: BLKZ, paint: { 'fill-color': matchExpr(CLEAR), 'fill-opacity': 0.6, 'fill-antialias': false } }, before);
+  map.addLayer({ id: 'bg-lean', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': LEAN, 'fill-opacity': 1, 'fill-antialias': false } }, under);
+  map.addLayer({ id: 'bg-fill', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': matchExpr(FAINT), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
+  map.addLayer({ id: 'pc-fill', type: 'fill', source: 'pieces', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6, 'fill-antialias': false } }, under);
   map.addLayer({ id: 'focus-hit', type: 'fill', source: 'focus', paint: { 'fill-color': CLEAR, 'fill-antialias': false } }, before);
-  map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6 } }, before);
+  map.addLayer({ id: 'focus-fill', type: 'fill', source: 'focus', paint: { 'fill-color': matchExpr(C.empty), 'fill-opacity': 0.6 } }, under);
   map.addLayer({ id: 'focus-line', type: 'line', source: 'focus', paint: { 'line-color': C.line, 'line-opacity': 0.55, 'line-width': 0.7 } }, before);
   map.addLayer({ id: 'edge-thin', type: 'line', source: 'tx', 'source-layer': 'edge', minzoom: 10, paint: { 'line-color': C.thin, 'line-width': 0.4 } }, before);
   map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', paint: { 'line-color': C.cty, 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 1.2] } }, before);
   map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
+  map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
+}
+async function restyle() {
+  if (!S.ready) return; const { style, base } = await loadStyle();
+  FOCUS.clear(); focusBlocks.clear(); PCU.clear(); LINES.clear(); placeRecon(); msg('');
+  S.ready = false; map.setStyle(style, { diff: false });
+  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
 }
 async function setTheme(th) {
   THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Light mode' : 'Dark mode';
   try { localStorage.setItem('txpainter.theme', th); } catch (e) {}
-  if (!S.ready) return; const { style, base } = await loadStyle();
-  FOCUS.clear(); focusBlocks.clear(); msg('');
-  S.ready = false; map.setStyle(style, { diff: false });
-  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
+  await restyle();
 }
 async function start() {
   await loadData(); bindColumns(); buildTable(); recount(); render();
@@ -427,6 +488,7 @@ async function start() {
     if (S.tool === 'paint') { if (fg.length) S.strokeErase = blkDist(fg[0].id - 1) === S.cur; else { const g = query(e.point, 0, 'bg-hit'); S.strokeErase = g.length > 0 && S.asg[g[0].id - 1] === S.cur; } }
     S.painting = true; S.stroke = []; paintAt(e.point);
   });
+  map.on('move', placeRecon);
   map.on('mousemove', e => { if (SEL) { const q = { x: e.point.x, y: e.point.y }; if (SEL.type === 'box') SEL.pts[1] = q; else SEL.pts.push(q); drawSel(); } else if (S.painting) paintAt(e.point); else hover(e.point); });
   // Double-click a precinct to open its blocks (with its neighbours if that option is on). The two clicks are undone first.
   map.on('dblclick', e => {
@@ -457,6 +519,7 @@ $('nd').onchange = e => {
   exitFocus(true); if (S.cur > n) S.cur = n; S.undo = []; buildTable(); if (S.ready) { applyAll(); setView(S.view); } autosave();
 };
 $('undo').onclick = undo;
+$('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; if (localStorage.getItem('txpainter.mon') === 'closed') $('mon').classList.add('closed'); } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
 $('montog').onclick = () => { const c = $('mon').classList.toggle('closed'); $('montog').textContent = c ? 'Show' : 'Hide'; try { localStorage.setItem('txpainter.mon', c ? 'closed' : 'open'); } catch (e) {} allDirty = true; schedule(); };
@@ -464,6 +527,8 @@ $('montog').textContent = $('mon').classList.contains('closed') ? 'Show' : 'Hide
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
 $('theme').textContent = THEME === 'dark' ? 'Light mode' : 'Dark mode';
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
+$('base').value = BASE;
+$('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };
 let clrArm = 0;
 $('clr').onclick = e => { const now = Date.now(); if (now - clrArm > 4000) { clrArm = now; e.target.textContent = 'Click again to clear'; setTimeout(() => { e.target.textContent = 'Clear all'; }, 4000); return; }
   clrArm = 0; e.target.textContent = 'Clear all'; exitFocus(true); S.asg.fill(0); S.ov = new Map(); S.undo = []; if (S.ready) applyAll(); autosave(); };
