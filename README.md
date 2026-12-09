@@ -20,7 +20,6 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 ## Painting
 
 - The base unit is the precinct: the 9,007 Texas precincts DRA uses. Paint level can also be set to County.
-- Clicking or dragging from a precinct already in the selected district erases instead of painting.
 - **Double-click a precinct to edit its blocks.** Its census blocks appear at whatever zoom you are at, and the brush,
   box and lasso then work on those blocks. A Reconsolidate button floats beside them: press it (or click outside, or
   press Esc) to close the block view. A precinct you divided is then redrawn as pieces, with the district border

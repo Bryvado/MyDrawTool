@@ -483,9 +483,7 @@ async function start() {
     const fg = FOCUS.size ? query(e.point, 0, 'focus-hit') : [];
     if (FOCUS.size && !fg.length) { exitFocus(); return; }
     if (S.tool === 'pick') { const f = query(e.point, 0, 'bg-hit'); if (f.length) { const d = fg.length ? blkDist(fg[0].id - 1) : disp[f[0].id - 1]; if (d && d !== SPLIT) select(d); } return; }
-    // Clicking a unit that is already in the selected district starts an erase stroke, as in DRA.
     S.strokeErase = false;
-    if (S.tool === 'paint') { if (fg.length) S.strokeErase = blkDist(fg[0].id - 1) === S.cur; else { const g = query(e.point, 0, 'bg-hit'); S.strokeErase = g.length > 0 && S.asg[g[0].id - 1] === S.cur; } }
     S.painting = true; S.stroke = []; paintAt(e.point);
   });
   map.on('move', placeRecon);
