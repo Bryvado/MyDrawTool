@@ -3,95 +3,129 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Texas district painter</title>
+<title>USARedraw</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
-  <div id="map"><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div>
-    <div id="mon">
-      <div class="monh"><b>Plan monitor</b><label for="floor">Floor %</label><input id="floor" type="number" min="50" max="70" step="0.5" value="55"><button id="montog">Hide</button></div>
-      <div class="monb">
-        <div class="cap">Districts by Democratic share</div>
-        <svg id="ladder" width="316" height="90"></svg>
-        <div id="ladcap" class="counts"></div>
-        <div class="cap">Seats held if the state swings Republican, in points</div>
-        <svg id="swing" width="316" height="62" viewBox="0 0 316 62"></svg>
-        <div class="cap" id="curt"></div>
-        <svg id="curpop" width="316" height="18" viewBox="0 0 316 18"></svg><div class="val" id="curpopt"></div>
-        <svg id="cursh" width="316" height="18" viewBox="0 0 316 18"></svg><div class="val" id="cursht"></div>
-        <div class="val" id="left"></div>
-      </div>
+  <header id="top">
+    <span class="wordmark">USA<b>Redraw</b></span>
+    <button data-win="w-plan">Plan</button>
+    <label for="elec" class="lab">Election</label><select id="elec"></select>
+    <label for="basis" class="lab">Population</label><select id="basis"></select>
+    <span class="grow"></span>
+    <button id="undo" title="Ctrl+Z">Undo</button>
+    <button id="redo" title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
+    <button data-win="mon">Monitor</button>
+    <button data-win="w-view">Map view</button>
+    <button data-win="w-help">Help</button>
+    <button id="theme">Dark mode</button>
+  </header>
+
+  <nav id="rail">
+    <div id="tools">
+      <button data-tool="paint" class="on">Paint</button>
+      <button data-tool="erase">Erase</button>
+      <button data-tool="pick">Pick</button>
+      <button data-tool="pan">Pan</button>
     </div>
-  </div>
-  <div id="side">
-    <div id="ctl">
-      <div class="row">
-        <label for="nd">Districts</label><input id="nd" type="number" min="1" max="200" value="31">
-        <label for="basis">Population</label><select id="basis"></select>
-        <label for="tol">Limit ±%</label><input id="tol" type="number" min="0" max="20" step="0.5" value="2.5">
-      </div>
-      <div class="row">
-        <label for="elec">Election</label><select id="elec"></select>
-      </div>
-      <div class="row" id="tools">
-        <button data-tool="paint" class="on">Paint</button>
-        <button data-tool="erase">Erase</button>
-        <button data-tool="pick">Pick</button>
-        <button data-tool="pan">Pan</button>
-        <button id="undo" title="Ctrl+Z">Undo</button>
-        <button id="redo" title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
-      </div>
-      <div class="row">
-        <label for="unit">Paint level</label>
-        <select id="unit"><option value="bg">Precinct</option><option value="county">County</option></select>
-        <label for="brush">Size</label><input id="brush" type="range" min="0" max="60" value="8">
-        <label><input id="onlyun" type="checkbox"> Only unassigned</label>
-        <label title="When you double-click a precinct to edit its blocks, open the precincts next to it too"><input id="nbr" type="checkbox"> Split with neighbours</label>
-        <label title="Show each district's number on the map"><input id="dlabels" type="checkbox" checked> District labels</label>
-        <label title="Show county lines on the map"><input id="ctyb" type="checkbox" checked> County borders</label>
-      </div>
-      <div class="row">
-        <label>Districts as</label>
-        <button data-view="dist" class="on" title="Each district in its own colour">Colours</button>
-        <button data-view="margin" title="Each district shaded by its Democratic share">Margin</button>
-      </div>
-      <div class="row">
-        <label for="op" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="70">
-        <label for="oplean" title="Opacity of the shading of each precinct, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">
-        <label for="opline" title="Opacity of district borders">Borders</label><input id="opline" type="range" min="0" max="100" value="100">
-      </div>
-      <div class="row">
-        <label for="leanmode">Precincts show</label>
-        <select id="leanmode"><option value="share">Democratic share</option><option value="dens">Net votes per sq km</option></select>
-        <label for="mult" title="Multiplies how strongly net vote density shows">Strength</label>
-        <select id="mult"><option value="0.5">&times;0.5</option><option value="1" selected>&times;1</option><option value="2">&times;2</option><option value="4">&times;4</option><option value="8">&times;8</option><option value="16">&times;16</option></select>
-      </div>
-      <div class="row">
-        <button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden>
-        <button id="exp">Export block file</button>
-        <button id="clr">Clear all</button>
-        <button id="findnc" title="Jump to the next piece of a district that is cut off from its main body">Find non-contiguous</button>
-        <button id="findun" title="Jump to the next unassigned pocket, smallest first">Find unassigned</button>
-        <select id="base" title="Background map"><option value="plain">Plain background</option><option value="streets">OSM streets</option></select>
-        <button id="theme">Dark mode</button>
-      </div>
-      <div class="row">
-        <input id="pname" type="text" placeholder="Plan name" size="14">
-        <button id="psave">Save</button>
-        <select id="pload"><option value="">Load plan</option></select>
-        <button id="pdel">Delete</button>
-      </div>
-      <div id="help">Drag to paint precincts. Double-click a precinct to edit its blocks, then press Reconsolidate. Ctrl-drag for a box, Alt-drag for a lasso. Space pans. Up and Down change district. [ and ] resize the brush.</div>
+    <label for="unit" class="lab">Level</label>
+    <select id="unit"><option value="bg">Precinct</option><option value="county">County</option></select>
+    <label for="brush" class="lab">Brush</label><input id="brush" type="range" min="0" max="60" value="8">
+    <button data-win="w-opt">Options</button>
+    <span class="grow"></span>
+    <button id="drawtog" title="Details for the selected district">District</button>
+  </nav>
+
+  <aside id="drawer" hidden>
+    <div class="dh"><span id="curt" class="heading"></span><span class="grow"></span><label class="lab"><input id="dlock" type="checkbox"> Lock</label><button id="dprev" title="Previous district">&lsaquo;</button><button id="dnext" title="Next district">&rsaquo;</button><button id="dclose" title="Close">&times;</button></div>
+    <div class="db">
+      <details open><summary>Population</summary>
+        <div class="big" id="dpop"></div>
+        <svg id="curpop" viewBox="0 0 316 18"></svg><div class="val" id="curpopt"></div>
+      </details>
+      <details open><summary>Dem share, <span id="delec"></span></summary>
+        <div class="big" id="dshare"></div>
+        <svg id="cursh" viewBox="0 0 316 18"></svg><div class="val" id="cursht"></div>
+      </details>
+      <details open><summary>Every election</summary><div id="dels"></div><div class="cap">Dot shows Dem share on a 35% to 65% axis; the tick is 50%.</div></details>
+      <details><summary>Counties <span id="dctyn" class="cap"></span></summary><div id="dcty"></div></details>
+      <details><summary>Shape</summary><div id="dshape" class="val"></div></details>
     </div>
-    <div id="sum"></div>
+  </aside>
+
+  <main id="map"><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div></main>
+
+  <aside id="side">
     <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody></table></div>
-  </div>
+  </aside>
+
+  <footer id="sum"></footer>
 </div>
+
+<section class="win" id="mon" data-title="Plan monitor" data-w="348" data-pin="1" data-open="1" data-anchor="map" hidden>
+  <div class="row"><label for="floor" class="lab">Floor %</label><input id="floor" type="number" min="50" max="70" step="0.5" value="55"></div>
+  <div class="cap">Districts by Dem share</div>
+  <svg id="ladder" viewBox="0 0 316 90"></svg>
+  <div id="ladcap" class="counts"></div>
+  <div class="cap">Seats held if the state swings Republican, in points</div>
+  <svg id="swing" viewBox="0 0 316 62"></svg>
+  <div class="val" id="left"></div>
+</section>
+
+<section class="win" id="w-plan" data-title="Plan" data-w="320" hidden>
+  <div class="row"><input id="pname" type="text" placeholder="Plan name" size="14"><button id="psave" class="primary">Save</button></div>
+  <div class="row"><select id="pload"><option value="">Load plan</option></select><button id="pdel" class="danger">Delete</button></div>
+  <hr>
+  <div class="row"><button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden><button id="exp">Export block file</button></div>
+  <hr>
+  <div class="row"><label for="nd" class="lab">Districts</label><input id="nd" type="number" min="1" max="200" value="31"><label for="tol" class="lab">Limit ±%</label><input id="tol" type="number" min="0" max="20" step="0.5" value="2.5"></div>
+  <hr>
+  <div class="row"><button id="clr" class="danger">Clear all</button></div>
+</section>
+
+<section class="win" id="w-view" data-title="Map view" data-w="300" hidden>
+  <div class="row"><span class="lab">Districts as</span><button data-view="dist" class="on" title="Each district in its own colour">Colours</button><button data-view="margin" title="Each district shaded by its Dem share">Margin</button></div>
+  <div class="grid2">
+    <label for="op" class="lab" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="70">
+    <label for="oplean" class="lab" title="Opacity of the shading of each precinct, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">
+    <label for="opline" class="lab" title="Opacity of district borders">Borders</label><input id="opline" type="range" min="0" max="100" value="100">
+    <label for="leanmode" class="lab">Precincts show</label><select id="leanmode"><option value="share">Dem share</option><option value="dens">Net votes per sq km</option></select>
+    <label for="mult" class="lab" title="Multiplies how strongly net vote density shows">Strength</label><select id="mult"><option value="0.5">&times;0.5</option><option value="1" selected>&times;1</option><option value="2">&times;2</option><option value="4">&times;4</option><option value="8">&times;8</option><option value="16">&times;16</option></select>
+    <label for="base" class="lab">Background</label><select id="base"><option value="plain">Plain</option><option value="streets">OSM streets</option></select>
+  </div>
+  <div class="row"><label title="Show each district's number on the map"><input id="dlabels" type="checkbox" checked> District labels</label><label title="Show county lines on the map"><input id="ctyb" type="checkbox" checked> County borders</label></div>
+  <div class="cap">Dem share</div>
+  <div class="ramp"><i style="background:var(--rep-4)"></i><i style="background:var(--rep-3)"></i><i style="background:var(--rep-2)"></i><i style="background:var(--rep-1)"></i><i style="background:var(--mid)"></i><i style="background:var(--dem-1)"></i><i style="background:var(--dem-2)"></i><i style="background:var(--dem-3)"></i><i style="background:var(--dem-4)"></i></div>
+  <div class="ticks cap"><span>15%</span><span>50%</span><span>85%</span></div>
+</section>
+
+<section class="win" id="w-opt" data-title="Paint options" data-w="250" hidden>
+  <div class="col"><label><input id="onlyun" type="checkbox"> Only unassigned</label>
+  <label title="When you double-click a precinct to edit its blocks, open the precincts next to it too"><input id="nbr" type="checkbox"> Split with neighbours</label></div>
+</section>
+
+<section class="win" id="w-help" data-title="Help" data-w="340" hidden>
+  <dl id="help">
+    <dt>Drag</dt><dd>Paint precincts with the selected district.</dd>
+    <dt>Double-click</dt><dd>Open a precinct's blocks. Reconsolidate, Esc or a click outside closes them.</dd>
+    <dt>Ctrl-drag</dt><dd>Box select: takes everything it touches.</dd>
+    <dt>Alt-drag</dt><dd>Lasso select.</dd>
+    <dt>Space</dt><dd>Hold to pan.</dd>
+    <dt>Up, Down</dt><dd>Change district.</dd>
+    <dt>[ and ]</dt><dd>Resize the brush.</dd>
+    <dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo and redo.</dd>
+    <dt>Panels</dt><dd>Drag a panel by its title, resize from its corner, and pin it to keep it open.</dd>
+  </dl>
+</section>
+
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="ui.js"></script>
 </body>
 </html>
