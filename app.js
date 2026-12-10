@@ -104,8 +104,31 @@ function recount() {
   for (let i = 0; i < NB; i++) { const d = S.asg[i]; t += pop[i];
     if (d !== SPLIT) { T.P[d] += pop[i]; T.D[d] += eD[i]; T.R[d] += eR[i]; }
     else { const v = S.ov.get(i), s = bStart[i]; for (let k = 0; k < v.length; k++) { const dd = v[k]; T.P[dd] += bpop[s + k]; T.D[dd] += bD[s + k]; T.R[dd] += bR[s + k]; } } }
+  // With a limit on, unassigned people outside the area are not part of the plan.
+  if (LIM.on) for (let i = 0; i < NB; i++) { const u = LIM.u[i]; if (u === 2) continue; const a = S.asg[i], s = bStart[i], e = bStart[i + 1];
+    if (a === 0 && u === 0) { T.P[0] -= pop[i]; T.D[0] -= eD[i]; T.R[0] -= eR[i]; t -= pop[i]; }
+    else if (a === 0 || a === SPLIT) { const v = a === SPLIT ? S.ov.get(i) : null; for (let b = s; b < e; b++) if (!LIM.blk[b] && (!v || !v[b - s])) { T.P[0] -= bpop[b]; T.D[0] -= bD[b]; T.R[0] -= bR[b]; t -= bpop[b]; } } }
   T.total = t; allDirty = true;
 }
+// Limit: restrict the plan to one county or one city. Painting cannot leave it, and population outside it is not
+// counted, so the ideal is the area's population divided by the number of districts.
+const LIM = { on: false, kind: '', name: '', blk: null, u: null }; let PLACES = [], BPLACE = null;
+async function setLimit(text, quiet) {
+  text = (text || '').trim(); const was = LIM.u; let kind = '', k = -1;
+  if (text) { const lc = text.toLowerCase(); k = U.counties.findIndex(c => (c + ' county').toLowerCase() === lc); if (k >= 0) kind = 'county'; else { k = PLACES.findIndex(c => c.toLowerCase() === lc); if (k >= 0) kind = 'city'; }
+    if (!kind) { msg(`No county or city called "${text}". Pick one from the list.`, 5000); return; } }
+  if (kind === 'city' && !BPLACE) { msg('Loading city boundaries…'); BPLACE = new Uint16Array(await (await fetch(url('blk_place.bin'))).arrayBuffer()); }
+  if (!kind) { LIM.on = false; LIM.kind = LIM.name = ''; LIM.blk = LIM.u = null; }
+  else { const blk = new Uint8Array(NBLK), u = new Uint8Array(NB);
+    for (let i = 0; i < NB; i++) { const s = bStart[i], e = bStart[i + 1]; let n = 0; if (kind === 'county') { if (U.county[i] === k) { n = e - s; blk.fill(1, s, e); } } else for (let b = s; b < e; b++) if (BPLACE[b] === k + 1) { blk[b] = 1; n++; }
+      u[i] = n === 0 ? 0 : n === e - s ? 2 : 1; }
+    LIM.on = true; LIM.kind = kind; LIM.name = kind === 'county' ? U.counties[k] + ' County' : PLACES[k]; LIM.blk = blk; LIM.u = u; }
+  try { localStorage.setItem('usaredraw.limit', LIM.name); } catch (e) {}
+  $('limit').value = LIM.name; limPaint(was); recount(); countPieces(); schedule(); scheduleLabels();
+  if (LIM.on && !quiet) { const us = []; for (let i = 0; i < NB; i++) if (LIM.u[i]) us.push(i); map.fitBounds(boundsOf(us), { padding: 60, duration: 600 }); msg(`Limited to ${LIM.name}: ${fmt(T.total)} people, ideal ${fmt(T.total / S.n)} for ${S.n} districts. Everything outside is dimmed and cannot be painted.`, 8000); }
+  else if (!quiet) msg('Limit removed.', 2500);
+}
+function limPaint(was) { if (!map || !map.getLayer('bg-mask')) return; for (let i = 0; i < NB; i++) { const o = LIM.on && LIM.u[i] === 0, w = !!was && was[i] === 0; if (o !== w || (!was && o)) bgState(i, { out: o }); } }
 // A split precinct counts as part of every district it holds, so thin block-level links are not exact here.
 // District numbers on the map: one label per district, on the precinct nearest its population centre.
 let labT = 0;
@@ -386,7 +409,8 @@ const bgState = (i, s) => map.setFeatureState({ source: 'tx', sourceLayer: 'bg',
 const FOCUS = new Set(), focusBlocks = new Set(), GEO = new Map(), RIM = new Map(), PCU = new Set(), pcDirty = new Set(), LINES = new Map();
 const blkState = (b, s) => { if (focusBlocks.has(b)) map.setFeatureState({ source: 'focus', id: b + 1 }, s); else { map.setFeatureState({ source: 'pieces', id: b + 1 }, s); pcDirty.add(blkBG[b]); } };
 function setEdge(e, on) { if (edgeOn[e] === on) return; edgeOn[e] = on; map.setFeatureState({ source: 'tx', sourceLayer: 'edge', id: e + 1 }, { on }); }
-function unitHas(i, d) { const a = S.asg[i]; if (a !== SPLIT) return a === d; const v = S.ov.get(i); for (let k = 0; k < v.length; k++) if (v[k] === d) return true; return false; }
+function unitHas(i, d) { if (!d && LIM.on && LIM.u[i] < 2) { if (!LIM.u[i]) return false; const s = bStart[i], v = S.asg[i] === SPLIT ? S.ov.get(i) : null; if (!v && S.asg[i]) return false; for (let k = bStart[i + 1] - s - 1; k >= 0; k--) if (LIM.blk[s + k] && (!v || !v[k])) return true; return false; }
+  const a = S.asg[i]; if (a !== SPLIT) return a === d; const v = S.ov.get(i); for (let k = 0; k < v.length; k++) if (v[k] === d) return true; return false; }
 // Border between two precincts: 1 = solid (no district in common), 2 = dashed (a split precinct shares a district with its neighbour), 0 = none.
 function edgeVal(a, b) {
   if ((PCU.has(a) && RIM.has(a)) || (PCU.has(b) && RIM.has(b))) return 0;
@@ -498,6 +522,7 @@ function render() {
     const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
   const un = Math.max(0, T.P[0]);
   $('sum').innerHTML = `<span${HOUSE.on ? ' title="Exact-fit counties use their own figure; the Dev column and the drawer follow it"' : ''}>${HOUSE.on ? 'State ideal' : 'Ideal'} <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
+  if (LIM.on) $('sum').insertAdjacentHTML('afterbegin', `<span class="go" data-find="lim" title="Change or remove the limit in the Plan panel">Limited to <b>${LIM.name}</b></span>`);
   { const np = STRAY.items.length; if (np) $('sum').insertAdjacentHTML('beforeend', `<span class="go warn" data-find="st" title="Open the Strays panel">Strays to confirm <b>${np}</b></span>`); }
   goalCompute(); renderMonitor(ideal, tol);
 }
@@ -571,8 +596,9 @@ const level = () => $('unit').value;
 function query(pt, r, layer) { return r > 0 ? map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers: [layer] }) : map.queryRenderedFeatures(pt, { layers: [layer] }); }
 const blkDist = b => { const i = blkBG[b], v = S.ov.get(i); return v ? v[b - bStart[i]] : S.asg[i]; };
 // A change is refused if the unit's current district is locked, and in a toggle-erase stroke only the selected district is removed.
-function tryBlock(b, d, only, er) { const c = blkDist(b); if (c === d || S.locked[c] || (only && c) || (er && c !== S.cur)) return; setBlock(b, d); }
+function tryBlock(b, d, only, er) { if (LIM.on && !LIM.blk[b]) return; const c = blkDist(b); if (c === d || S.locked[c] || (only && c) || (er && c !== S.cur)) return; setBlock(b, d); }
 function tryBG(i, d, only, er) {
+  if (LIM.on && LIM.u[i] < 2) { if (LIM.u[i] === 1) for (let b = bStart[i]; b < bStart[i + 1]; b++) tryBlock(b, d, only, er); return; }
   const a = S.asg[i];
   if (a === SPLIT) { const s = bStart[i], n = bStart[i + 1] - s; let free = !only && !er; if (free) { const v = S.ov.get(i); for (let k = 0; k < n; k++) if (S.locked[v[k]]) { free = false; break; } }
     if (free) setBG(i, d); else for (let k = 0; k < n; k++) tryBlock(s + k, d, only, er); return; }
@@ -853,6 +879,7 @@ function addLayers(base) {
   map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', layout: { visibility: $('ctyb').checked ? 'visible' : 'none' }, paint: { 'line-color': C.cty, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 10, 1.6] } }, before);
   map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
+  map.addLayer({ id: 'bg-mask', type: 'fill', source: 'tx', 'source-layer': 'bg', paint: { 'fill-color': THEME === 'dark' ? '#0e1626' : '#fbf9f4', 'fill-opacity': ['case', ['boolean', ['feature-state', 'out'], false], 0.78, 0] } }, before);
   map.addLayer({ id: 'bg-stray', type: 'line', source: 'tx', 'source-layer': 'bg', paint: { 'line-color': ['match', ['to-number', ['feature-state', 'stray'], 0], 1, '#e0a100', '#12a594'], 'line-width': 3, 'line-opacity': ['case', ['>', ['to-number', ['feature-state', 'stray'], 0], 0], 1, 0] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
@@ -875,7 +902,7 @@ async function restyle() {
   if (!S.ready) return; const { style, base } = await loadStyle();
   FOCUS.clear(); focusBlocks.clear(); PCU.clear(); LINES.clear(); placeRecon(); msg('');
   S.ready = false; map.setStyle(style, { diff: false });
-  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); STRAY.lit = []; strayPaint(); });
+  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); STRAY.lit = []; strayPaint(); limPaint(null); });
 }
 async function setTheme(th) {
   THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Dark' : 'Light'; if (S.ready) { buildTable(); schedule(); }
@@ -895,6 +922,7 @@ async function start() {
     addLayers(base);
     try { const p = await idb('readonly', s => s.get('__autosave')); loadSnapshot(p); } catch (e) {}
     S.ready = true; applyLean(); applyAll(); setView(S.view); listPlans();
+    fetch(url('places.json')).then(r => r.json()).then(p => { PLACES = p; $('limlist').innerHTML = U.counties.map(c => `<option value="${c} County">`).join('') + p.map(c => `<option value="${c.replace(/"/g, '&quot;')}">`).join(''); let sv = ''; try { sv = localStorage.getItem('usaredraw.limit') || ''; } catch (e) {} if (sv) setLimit(sv, true); }).catch(() => {});
     map.getCanvas().style.cursor = 'crosshair'; $('hover').textContent = 'Hover the map for details';
   });
   map.on('mousedown', e => {
@@ -949,7 +977,7 @@ $('undo').onclick = undo; $('redo').onclick = redo;
 $('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
-$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'st') { if ($('w-stray').hidden) $('straybtn').click(); } else if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
+$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'lim') { if ($('w-plan').hidden) document.querySelector('[data-win="w-plan"]').click(); } else if (g.dataset.find === 'st') { if ($('w-stray').hidden) $('straybtn').click(); } else if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
 for (const id of ['gparty', 'gfloor', 'greach', 'grfloor', 'gslack', 'gseats']) $(id).onchange = goalSet;
 $('gbody').onclick = e => { const r = e.target.closest('[data-w]'); if (r) { $('gseats').value = r.dataset.w; goalSet(); } };
 $('house').onchange = e => setHouse(e.target.checked);
@@ -978,6 +1006,7 @@ $('trun').onclick = () => findNext('un');
 { let ED = {}; try { ED = JSON.parse(localStorage.getItem('usaredraw.edges') || '{}') || {}; } catch (e) {}
   for (const k of ['side', 'rail', 'drawer', 'strip']) { const el = $('ed-' + k); if (ED[k] && [...el.options].some(o => o.value === ED[k])) el.value = ED[k]; document.documentElement.dataset[k] = el.value;
     el.onchange = () => { ED[k] = el.value; document.documentElement.dataset[k] = el.value; try { localStorage.setItem('usaredraw.edges', JSON.stringify(ED)); } catch (e) {} if (k === 'drawer') $('drawer').style.width = ''; setTimeout(() => { if (map) map.resize(); if (window.winReflow) window.winReflow(); }, 0); }; } }
+$('limit').onchange = () => setLimit($('limit').value); $('limclr').onclick = () => setLimit('');
 $('strayscan').onclick = strayScan;
 $('straybody').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'keepall') { STRAY.items = STRAY.items.filter(it => it.status !== 'fixed'); strayPaint(); drawStray(); schedule(); return; } const r = b.closest('.sr'); if (r) strayAct(+r.dataset.k, b.dataset.a); };
 $('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };

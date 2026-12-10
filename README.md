@@ -61,6 +61,13 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Limit to a county or city
+
+Plan > Limit to takes a county ("Tarrant County") or a city ("Fort Worth") and restricts the plan to it. Painting,
+lasso and Strays cannot leave the area, everything outside is dimmed, and unassigned people outside are not counted,
+so the ideal is the area's population divided by the number of districts. A precinct that straddles a city line gives
+up only its blocks inside the city. City limits come from the TxDOT city boundary layer, which tracks current annexations; census-designated places, which are not cities, come from the Census 2020 block file (`build/places.py`).
+
 ## Strays
 
 The Strays button in the tool rail looks for small unassigned pockets and small cut-off pieces of districts, up to a
