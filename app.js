@@ -10,7 +10,7 @@ const fmt = n => Math.round(n).toLocaleString('en-US');
 const url = f => new URL(CFG.dataBase + f, location.href).href;
 const MAXD = 200, SPLIT = 65535, BLKZ = 12;
 
-const S = { n: 31, cur: 1, tool: 'paint', view: 'focus', basis: null, elec: null, asg: null, ov: new Map(), undo: [], redo: [], stroke: null,
+const S = { n: 31, cur: 1, tool: 'paint', view: 'dist', basis: null, elec: null, asg: null, ov: new Map(), undo: [], redo: [], stroke: null,
   space: false, painting: false, ready: false, lastMs: 0, locked: new Uint8Array(MAXD + 1), strokeErase: false };
 let U, NB, NBLK, COL = {}, BCOL = {}, pop, eD, eR, bpop, bD, bR, bStart, bgeoid, area, bbox, blkBG, PM, edges, adjStart, adjNbr, adjEdge, edgeOn, disp, members, map, worker;
 const T = { P: new Float64Array(MAXD + 1), D: new Float64Array(MAXD + 1), R: new Float64Array(MAXD + 1), total: 0 };
@@ -19,14 +19,6 @@ const dirtyD = new Set(); let allDirty = true, raf = 0;
 
 function color(d) { let h = (d * 137.508) % 360; const near = (x, c) => Math.abs(((x - c + 540) % 360) - 180) < 15; if (near(h, 6) || near(h, 208)) h = (h + 34) % 360;
   const dk = typeof THEME !== 'undefined' && THEME === 'dark', l = (dk ? 62 : 58) + (d % 3 === 0 ? -9 : d % 3 === 1 ? 0 : 8), s = (dk ? 50 : 55) + (d % 2 ? 8 : -4); return `hsl(${h.toFixed(0)},${s}%,${l}%)`; }
-// Focus view: the selected district and the ones touching it keep their colours; every other drawn district gets a
-// pale neutral veil so the precinct shading underneath stays readable.
-let FNB = new Set(), fnbKey = '';
-function focusNeighbours() { const c = S.cur, out = new Set([c]), ne = edges.length / 2, ds = i => S.asg[i] === SPLIT ? S.ov.get(i) : [S.asg[i]];
-  for (let e = 0; e < ne; e++) { const a = edges[2 * e], b = edges[2 * e + 1], sa = S.asg[a], sb = S.asg[b]; if (sa === sb && sa !== SPLIT) continue; const A = ds(a), B = ds(b), ia = A.includes(c), ib = B.includes(c); if (ia) for (const d of B) out.add(d); if (ib) for (const d of A) out.add(d); }
-  for (const [i, v] of S.ov) if (v.includes(c)) for (const d of v) out.add(d);
-  out.delete(0); return out; }
-const focusColor = d => FNB.has(d) ? color(d) : (THEME === 'dark' ? 'rgba(205,212,225,0.26)' : 'rgba(70,78,96,0.24)');
 function matchExpr(empty, fn) { const e = ['match', ['coalesce', ['feature-state', 'd'], 0]]; for (let d = 1; d <= S.n; d++) e.push(d, (fn || color)(d)); e.push(empty); return e; }
 // Partisan scale, shared by the block-group lean view and the district margin view.
 const STOPS = [[0.15, [169, 48, 46]], [0.30, [201, 87, 74]], [0.40, [227, 154, 126]], [0.45, [243, 210, 191]], [0.5, [244, 241, 234]], [0.55, [203, 221, 234]], [0.60, [141, 181, 214]], [0.70, [74, 136, 189]], [0.85, [42, 96, 158]]];
@@ -382,15 +374,14 @@ function applyAll() {
 function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; bgState(i, { sh: v > 0 ? eD[i] / v : -1, nd: area[i] > 0 ? (eD[i] - eR[i]) / area[i] : 0 }); } }
 // In the margin view a district's colour follows its running share, so the colours are refreshed as totals move.
 let marginT = 0;
-function refreshMargin(force) { if (S.view === 'dist' || !S.ready || !map.getLayer('bg-fill')) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now; let fn = marginColor;
-  if (S.view === 'focus') { FNB = focusNeighbours(); const key = THEME + [...FNB].sort((a, b) => a - b).join(','); if (key === fnbKey && !force) return; fnbKey = key; fn = focusColor; }
+function refreshMargin(force) { if (S.view !== 'margin' || !S.ready || !map.getLayer('bg-fill')) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now; const fn = marginColor;
   map.setPaintProperty('bg-fill', 'fill-color', matchExpr(+$('oplean').value > 0 ? CLEAR : FAINT, fn)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr('rgba(0,0,0,0)', fn)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, fn)); }
 const ON = ['to-number', ['feature-state', 'on'], 0];
 // Three independent layers: precinct shading underneath, district fill over it, borders on top. Each has its own opacity.
 function setView(v) {
-  if (v !== 'margin' && v !== 'dist') v = 'focus';
+  if (v !== 'margin') v = 'dist';
   S.view = v; try { localStorage.setItem('usaredraw.view', v); } catch (e) {} document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100; if (v === 'focus') { FNB = focusNeighbours(); fnbKey = ''; } const fn = v === 'margin' ? marginColor : v === 'focus' ? focusColor : color;
+  if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100, fn = v === 'margin' ? marginColor : color;
   const dens = $('leanmode').value === 'dens', k = 1 / Math.log(801), gam = Math.pow(+$('mult').value || 1, -0.7), ND = ['to-number', ['feature-state', 'nd'], 0];
   map.setPaintProperty('bg-lean', 'fill-color', dens ? ['case', ['>=', ND, 0], '#2a609e', '#a9302e'] : LEAN);
   map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['^', ['min', 1, ['*', k, ['ln', ['+', 1, ['abs', ND]]]]], gam]] : lo);
@@ -505,7 +496,7 @@ function drawDrawer() {
   $('dhouse').textContent = houseDistrict(d); $('dhousew').hidden = !HOUSE.on;
 }
 function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); }
-function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (S.view === 'focus') refreshMargin(true); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
+function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
 
 // ---------- painting ----------
 const level = () => $('unit').value;
@@ -898,7 +889,7 @@ $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; 
 $('theme').textContent = THEME === 'dark' ? 'Theme: dark' : 'Theme: light'; $('theme').title = 'Switch between light and dark';
 const brushLabel = () => { $('brushv').textContent = +$('brush').value ? $('brush').value + ' px' : 'one unit'; }; $('brush').addEventListener('input', brushLabel); brushLabel();
 $('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedule(); };
-try { const sv = localStorage.getItem('usaredraw.view'); if (sv) S.view = sv; } catch (e) {}
+try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 $('base').value = BASE;
 $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };

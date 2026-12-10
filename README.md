@@ -53,7 +53,7 @@ Three layers are drawn, each with its own opacity slider:
   In the net-vote view the colour is the leading party and the strength is how many net votes sit in that area;
   the Strength menu multiplies it. On by default.
 - **Districts**: the district fill, either each district in its own colour or each shaded by its own
-  Democratic share (the Focus, Colours and Margin buttons; Focus, the default, colours only the selected district and its neighbours and veils the rest so the precinct shading shows through). The margin shading updates as you paint.
+  Democratic share (the Colours and Margin buttons). The margin shading updates as you paint.
 - **Borders**: district outlines.
 
 The background can be a plain map or an OpenStreetMap street map (OpenFreeMap's Liberty style). The street map
