@@ -168,3 +168,13 @@ tr.tot td{background:var(--surface-sunk);font-weight:600;border-bottom:1px solid
 #trdr td{border-bottom:2px solid var(--border)} #trun.go{cursor:pointer} #trun.go:hover td{background:var(--hover)}
 tr.tot small{font-size:10px;font-weight:500;color:var(--ink-soft)}
 #side table{table-layout:auto} tr.tot td{padding-left:var(--space-2);padding-right:var(--space-2)}
+
+/* Edges: narrower sidebars, set from Display */
+:root[data-side=compact] #side{width:238px} :root[data-side=slim] #side{width:178px}
+:root[data-side=compact] #side :is(th,td):nth-child(n+5),:root[data-side=slim] #side :is(th,td):nth-child(n+5),:root[data-side=slim] #side :is(th,td):nth-child(2){display:none}
+:root:is([data-side=compact],[data-side=slim]) #side td{font-size:12px;line-height:16px;padding:2px var(--space-2)} :root:is([data-side=compact],[data-side=slim]) #side th{padding:2px var(--space-2)}
+:root[data-side=slim] #side tr.tot small{display:none}
+:root[data-rail=slim] #rail{width:74px;padding:var(--space-2);gap:var(--space-2)} :root[data-rail=slim] #rail :is(button,select){font-size:12px;padding:2px var(--space-2)} :root[data-rail=slim] #rail .lab{font-size:11px}
+:root[data-drawer=narrow] #drawer{width:240px;min-width:200px;font-size:12.5px}
+:root[data-strip=compact] #sum{font-size:11px;gap:var(--space-4);padding:1px var(--space-4)} :root[data-strip=compact] #sum b{font-size:11.5px}
+:root[data-strip=hidden] #sum{display:none}

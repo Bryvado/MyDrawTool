@@ -21,7 +21,7 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 
 The map sits between four docked edges, so nothing permanent covers it.
 
-- **Top bar:** Plan, election, population basis, undo and redo, and the buttons for the Goals, County rule, Monitor and Help panels. Everything visual is under the Display button at the map's top-right corner: district fill, precinct shading, border colour and thickness (district, county and precinct lines separately), background and theme.
+- **Top bar:** Plan, election, population basis, undo and redo, and the buttons for the Goals, County rule, Monitor and Help panels. Everything visual is under the Display button at the map's top-right corner: district fill, precinct shading, border colour and thickness (district, county and precinct lines separately), background and theme, and how much room the district list, tool rail, drawer and bottom strip take.
 - **Left rail:** the four tools, paint level, brush size and paint options.
 - **District drawer:** opens beside the rail from the District button or a double-click on a row. It shows the selected
   district's population and share bars, its Dem share on every election, its counties and its shape.

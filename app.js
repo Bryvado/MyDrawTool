@@ -974,6 +974,10 @@ try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 for (const k in BORD) { $('bc-' + k).oninput = e => { BORD[k].c = e.target.value; applyBorders(); }; $('bw-' + k).oninput = e => { BORD[k].w = +e.target.value / 100; applyBorders(); }; }
 $('trun').onclick = () => findNext('un');
+// Edge sizes: how much room the district list, tool rail, drawer and bottom strip take.
+{ let ED = {}; try { ED = JSON.parse(localStorage.getItem('usaredraw.edges') || '{}') || {}; } catch (e) {}
+  for (const k of ['side', 'rail', 'drawer', 'strip']) { const el = $('ed-' + k); if (ED[k] && [...el.options].some(o => o.value === ED[k])) el.value = ED[k]; document.documentElement.dataset[k] = el.value;
+    el.onchange = () => { ED[k] = el.value; document.documentElement.dataset[k] = el.value; try { localStorage.setItem('usaredraw.edges', JSON.stringify(ED)); } catch (e) {} if (k === 'drawer') $('drawer').style.width = ''; setTimeout(() => { if (map) map.resize(); if (window.winReflow) window.winReflow(); }, 0); }; } }
 $('strayscan').onclick = strayScan;
 $('straybody').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'keepall') { STRAY.items = STRAY.items.filter(it => it.status !== 'fixed'); strayPaint(); drawStray(); schedule(); return; } const r = b.closest('.sr'); if (r) strayAct(+r.dataset.k, b.dataset.a); };
 $('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };
