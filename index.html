@@ -22,9 +22,7 @@
     <button data-win="w-goals">Goals</button>
     <button data-win="w-rule">County rule</button>
     <button data-win="mon">Monitor</button>
-    <button data-win="w-view">Map view</button>
     <button data-win="w-help">Help</button>
-    <button id="theme">Theme</button>
     <button id="sidetog" class="on" title="Show or hide the district list">Districts</button>
   </header>
 
@@ -61,7 +59,7 @@
     </div>
   </aside>
 
-  <main id="map"><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div></main>
+  <main id="map"><button id="dispbtn" data-win="w-view" title="Colours, shading, borders, background and theme">Display</button><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div></main>
 
   <aside id="side">
     <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th title="Deviation from the district's target. A dotted underline means the target is its county's own figure, not the state ideal.">Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody><tfoot><tr id="emptyrow" hidden><td colspan="6"></td></tr></tfoot></table></div>
@@ -91,20 +89,40 @@
   <div class="row"><button id="clr" class="danger">Clear all</button></div>
 </section>
 
-<section class="win" id="w-view" data-title="Map view" data-w="300" hidden>
-  <div class="row"><span class="lab">Districts as</span><button data-view="dist" class="on" title="Every district in its own colour">Colours</button><button data-view="margin" title="Each district shaded by its Dem share">Margin</button></div>
+<section class="win" id="w-view" data-title="Display" data-w="330" hidden>
+  <div class="heading">Districts</div>
+  <div class="row"><span class="lab">Fill</span><button data-view="dist" class="on" title="Every district in its own colour">Colours</button><button data-view="margin" title="Each district shaded by its Dem share">Margin</button></div>
   <div class="grid2">
-    <label for="op" class="lab" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="70">
-    <label for="oplean" class="lab" title="Opacity of the shading of each precinct, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">
-    <label for="opline" class="lab" title="Opacity of district borders">Borders</label><input id="opline" type="range" min="0" max="100" value="100">
-    <label for="leanmode" class="lab">Precincts show</label><select id="leanmode"><option value="share">Dem share</option><option value="dens">Net votes per sq km</option></select>
-    <label for="mult" class="lab" title="Multiplies how strongly net vote density shows">Strength</label><select id="mult"><option value="0.5">&times;0.5</option><option value="1" selected>&times;1</option><option value="2">&times;2</option><option value="4">&times;4</option><option value="8">&times;8</option><option value="16">&times;16</option></select>
-    <label for="base" class="lab">Background</label><select id="base"><option value="plain">Plain</option><option value="streets">OSM streets</option></select>
+    <label for="op" class="lab" title="Opacity of the district fill">Opacity</label><input id="op" type="range" min="0" max="100" value="70">
   </div>
-  <div class="row"><label title="Show each district's number on the map"><input id="dlabels" type="checkbox" checked> District labels</label><label title="Show county lines on the map"><input id="ctyb" type="checkbox" checked> County borders</label></div>
-  <div class="cap">Dem share</div>
+  <div class="row"><label title="Show each district's number on the map"><input id="dlabels" type="checkbox" checked> District labels</label></div>
+  <hr>
+  <div class="heading">Precinct shading</div>
+  <div class="grid2">
+    <label for="leanmode" class="lab">Shows</label><select id="leanmode"><option value="share">Dem share</option><option value="dens">Net votes per sq km</option></select>
+    <label for="mult" class="lab" title="How strongly sparse precincts show in the net vote density view">Strength</label><select id="mult"><option value="0.5">&times;0.5</option><option value="1" selected>&times;1</option><option value="2">&times;2</option><option value="4">&times;4</option><option value="8">&times;8</option><option value="16">&times;16</option></select>
+    <label for="oplean" class="lab" title="Opacity of the shading of each precinct, drawn under the districts">Opacity</label><input id="oplean" type="range" min="0" max="100" value="100">
+  </div>
   <div class="ramp"><i style="background:var(--rep-4)"></i><i style="background:var(--rep-3)"></i><i style="background:var(--rep-2)"></i><i style="background:var(--rep-1)"></i><i style="background:var(--mid)"></i><i style="background:var(--dem-1)"></i><i style="background:var(--dem-2)"></i><i style="background:var(--dem-3)"></i><i style="background:var(--dem-4)"></i></div>
-  <div class="ticks cap"><span>15%</span><span>50%</span><span>85%</span></div>
+  <div class="ticks cap"><span>15%</span><span>50% Dem</span><span>85%</span></div>
+  <hr>
+  <div class="heading">Borders</div>
+  <div class="bgrid">
+    <span></span><span class="cap">Colour</span><span class="cap">Thickness</span><span></span>
+    <label class="lab" for="bw-dist">District</label><input id="bc-dist" type="color" title="District border colour"><input id="bw-dist" type="range" min="25" max="300" step="25" value="100"><span class="cap" id="bv-dist"></span>
+    <label class="lab" for="bw-cty"><input id="ctyb" type="checkbox" checked title="Show county lines"> County</label><input id="bc-cty" type="color" title="County border colour"><input id="bw-cty" type="range" min="25" max="300" step="25" value="100"><span class="cap" id="bv-cty"></span>
+    <label class="lab" for="bw-prec">Precinct</label><input id="bc-prec" type="color" title="Precinct line colour (drawn when zoomed in)"><input id="bw-prec" type="range" min="25" max="300" step="25" value="100"><span class="cap" id="bv-prec"></span>
+  </div>
+  <div class="grid2">
+    <label for="opline" class="lab" title="Opacity of district borders">District opacity</label><input id="opline" type="range" min="0" max="100" value="100">
+  </div>
+  <div class="row"><button id="breset" title="Put border colours and thickness back to the theme's own">Reset borders</button></div>
+  <hr>
+  <div class="heading">Map and theme</div>
+  <div class="grid2">
+    <label for="base" class="lab">Background</label><select id="base"><option value="plain">Plain</option><option value="streets">OSM streets</option></select>
+    <span class="lab">Theme</span><button id="theme" title="Switch between light and dark">Theme</button>
+  </div>
 </section>
 
 <section class="win" id="w-goals" data-title="Goals" data-w="430" hidden>

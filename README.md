@@ -21,14 +21,14 @@ To publish, turn on GitHub Pages for the repository root. Nothing needs building
 
 The map sits between four docked edges, so nothing permanent covers it.
 
-- **Top bar:** Plan, election, population basis, undo and redo, and the buttons for the Monitor, Map view and Help panels.
+- **Top bar:** Plan, election, population basis, undo and redo, and the buttons for the Goals, County rule, Monitor and Help panels. Everything visual is under the Display button at the map's top-right corner: district fill, precinct shading, border colour and thickness (district, county and precinct lines separately), background and theme.
 - **Left rail:** the four tools, paint level, brush size and paint options.
 - **District drawer:** opens beside the rail from the District button or a double-click on a row. It shows the selected
   district's population and share bars, its Dem share on every election, its counties and its shape.
 - **Right edge:** the district list at full height. The Districts button in the top bar hides and shows it.
 - **Bottom strip:** plan totals. Click "Unassigned" or "Not contiguous" to jump to the next one.
 
-Monitor, Map view, Plan, Paint options and Help are floating panels. Drag one by its title, resize it from its corner,
+Monitor, Display, Plan, Paint options and Help are floating panels. Drag one by its title, resize it from its corner,
 and press Pin to keep it open; an unpinned panel closes when you click elsewhere. Their position, size and pin state
 are remembered. Colours and type come from the USARedraw design system, in light and dark.
 

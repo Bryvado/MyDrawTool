@@ -788,7 +788,19 @@ function addLayers(base) {
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
   if (base) { try { map.addLayer({ id: 'dlab', type: 'symbol', source: 'dlab', layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 20], 'text-allow-overlap': false, 'text-ignore-placement': false, 'text-padding': 1 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 2 } }); } catch (e) {} }
-  scheduleLabels();
+  scheduleLabels(); applyBorders();
+}
+// Border colour and thickness, per kind of line. A null colour means the theme's own.
+const BORD = { dist: { c: null, w: 1 }, cty: { c: null, w: 1 }, prec: { c: null, w: 1 } };
+try { const b = JSON.parse(localStorage.getItem('usaredraw.borders') || 'null'); if (b) for (const k in BORD) if (b[k]) { BORD[k].c = b[k].c || null; BORD[k].w = +b[k].w || 1; } } catch (e) {}
+function applyBorders() {
+  const zw = (m, st) => ['interpolate', ['linear'], ['zoom'], ...st.flatMap(([z, w]) => [z, w * m])], D = BORD.dist, K = BORD.cty, P = BORD.prec, set = (id, p, v) => { if (map && map.getLayer(id)) map.setPaintProperty(id, p, v); };
+  for (const id of ['edge-on', 'pc-line']) { set(id, 'line-color', D.c || C.line); set(id, 'line-width', zw(D.w, [[5, 1], [9, 1.8], [13, 3]])); }
+  set('edge-split', 'line-color', D.c || C.line); set('edge-split', 'line-width', D.w);
+  set('cty-line', 'line-color', K.c || C.cty); set('cty-line', 'line-width', zw(K.w, [[5, 0.6], [10, 1.6]]));
+  set('edge-thin', 'line-color', P.c || C.thin); set('edge-thin', 'line-width', 0.4 * P.w); set('focus-line', 'line-color', P.c || C.line); set('focus-line', 'line-width', 0.7 * P.w);
+  for (const k in BORD) { const ci = $('bc-' + k); if (!ci) continue; ci.value = BORD[k].c || C.line; $('bw-' + k).value = Math.round(BORD[k].w * 100); $('bv-' + k).textContent = '×' + BORD[k].w.toFixed(2).replace(/\.?0+$/, ''); }
+  try { localStorage.setItem('usaredraw.borders', JSON.stringify(BORD)); } catch (e) {}
 }
 async function restyle() {
   if (!S.ready) return; const { style, base } = await loadStyle();
@@ -797,7 +809,7 @@ async function restyle() {
   map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
 }
 async function setTheme(th) {
-  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Theme: dark' : 'Theme: light'; if (S.ready) { buildTable(); schedule(); }
+  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Dark' : 'Light'; if (S.ready) { buildTable(); schedule(); }
   try { localStorage.setItem('txpainter.theme', th); } catch (e) {}
   await restyle();
 }
@@ -886,11 +898,14 @@ try { if (localStorage.getItem('usaredraw.side') === '0') { $('side').hidden = t
 try { if (localStorage.getItem('usaredraw.drawer') === '1') { $('drawer').hidden = false; $('drawtog').classList.add('on'); } } catch (e) {}
 if (window.ResizeObserver) new ResizeObserver(() => { if (map) map.resize(); }).observe($('map'));
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
-$('theme').textContent = THEME === 'dark' ? 'Theme: dark' : 'Theme: light'; $('theme').title = 'Switch between light and dark';
+$('theme').textContent = THEME === 'dark' ? 'Dark' : 'Light'; $('theme').title = 'Switch between light and dark';
 const brushLabel = () => { $('brushv').textContent = +$('brush').value ? $('brush').value + ' px' : 'one unit'; }; $('brush').addEventListener('input', brushLabel); brushLabel();
 $('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedule(); };
 try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
+for (const k in BORD) { $('bc-' + k).oninput = e => { BORD[k].c = e.target.value; applyBorders(); }; $('bw-' + k).oninput = e => { BORD[k].w = +e.target.value / 100; applyBorders(); }; }
+$('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };
+$('dispbtn').addEventListener('mousedown', e => e.stopPropagation());
 $('base').value = BASE;
 $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };
 let clrArm = 0;
