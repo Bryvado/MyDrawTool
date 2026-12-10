@@ -922,6 +922,7 @@ async function start() {
     addLayers(base);
     try { const p = await idb('readonly', s => s.get('__autosave')); loadSnapshot(p); } catch (e) {}
     S.ready = true; applyLean(); applyAll(); setView(S.view); listPlans();
+    $('limlist').innerHTML = U.counties.map(c => `<option value="${c} County">`).join('');
     fetch(url('places.json')).then(r => r.json()).then(p => { PLACES = p; $('limlist').innerHTML = U.counties.map(c => `<option value="${c} County">`).join('') + p.map(c => `<option value="${c.replace(/"/g, '&quot;')}">`).join(''); let sv = ''; try { sv = localStorage.getItem('usaredraw.limit') || ''; } catch (e) {} if (sv) setLimit(sv, true); }).catch(() => {});
     map.getCanvas().style.cursor = 'crosshair'; $('hover').textContent = 'Hover the map for details';
   });
