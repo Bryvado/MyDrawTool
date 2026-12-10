@@ -88,7 +88,8 @@
   <div class="row"><button id="imp">Import block file</button><input id="impf" type="file" accept=".csv,.txt" hidden><button id="exp">Export block file</button></div>
   <hr>
   <div class="row"><label for="nd" class="lab">Districts</label><input id="nd" type="number" min="1" max="200" value="31"><label for="tol" class="lab">Limit ±%</label><input id="tol" type="number" min="0" max="20" step="0.5" value="2.5"></div>
-  <div class="row"><label for="limit" class="lab" title="Restrict the plan to one county or one city. Painting cannot leave it and the ideal is worked out from its population alone.">Limit to</label><input id="limit" type="text" list="limlist" placeholder="County or city" size="16"><button id="limclr" title="Remove the limit">Clear</button><datalist id="limlist"></datalist></div>
+  <div class="row"><label for="limit" class="lab" title="Restrict the plan to one county or one city. Painting cannot leave it and the ideal is worked out from its population alone.">Limit to</label><input id="limit" type="text" list="limlist" placeholder="County or city" size="13"><button id="limgo" class="primary">Apply</button><button id="limclr" title="Remove the limit">Clear</button><datalist id="limlist"></datalist></div>
+  <div id="limnote" class="cap"></div>
   <hr>
   <div class="row"><button id="clr" class="danger">Clear all</button></div>
 </section>

@@ -115,8 +115,12 @@ function recount() {
 const LIM = { on: false, kind: '', name: '', blk: null, u: null }; let PLACES = [], BPLACE = null;
 async function setLimit(text, quiet) {
   text = (text || '').trim(); const was = LIM.u; let kind = '', k = -1;
-  if (text) { const lc = text.toLowerCase(); k = U.counties.findIndex(c => (c + ' county').toLowerCase() === lc); if (k >= 0) kind = 'county'; else { k = PLACES.findIndex(c => c.toLowerCase() === lc); if (k >= 0) kind = 'city'; }
-    if (!kind) { msg(`No county or city called "${text}". Pick one from the list.`, 5000); return; } }
+  if (text) { const lc = text.toLowerCase().replace(/\s+/g, ' '), all = U.counties.map((c, j) => ({ n: c + ' County', kind: 'county', k: j })).concat(PLACES.map((c, j) => ({ n: c, kind: 'city', k: j })));
+    // exact name first (a bare "Tarrant" means the county when no city has that name), then anything starting with what was typed
+    let hit = all.filter(o => o.n.toLowerCase() === lc); if (!hit.length) hit = all.filter(o => o.kind === 'county' && o.n.toLowerCase() === lc + ' county'); if (!hit.length) hit = all.filter(o => o.n.toLowerCase().startsWith(lc));
+    const note = $('limnote');
+    if (hit.length !== 1) { const t = hit.length ? `"${text}" matches ${hit.length}: ${hit.slice(0, 6).map(o => o.n).join(', ')}${hit.length > 6 ? '…' : ''}. Type more of the name.` : `No county or city starts with "${text}".`; note.textContent = t; note.className = 'cap bad'; msg(t, 6000); return; }
+    kind = hit[0].kind; k = hit[0].k; }
   if (kind === 'city' && !BPLACE) { msg('Loading city boundaries…'); BPLACE = new Uint16Array(await (await fetch(url('blk_place.bin'))).arrayBuffer()); }
   if (!kind) { LIM.on = false; LIM.kind = LIM.name = ''; LIM.blk = LIM.u = null; }
   else { const blk = new Uint8Array(NBLK), u = new Uint8Array(NB);
@@ -124,9 +128,10 @@ async function setLimit(text, quiet) {
       u[i] = n === 0 ? 0 : n === e - s ? 2 : 1; }
     LIM.on = true; LIM.kind = kind; LIM.name = kind === 'county' ? U.counties[k] + ' County' : PLACES[k]; LIM.blk = blk; LIM.u = u; }
   try { localStorage.setItem('usaredraw.limit', LIM.name); } catch (e) {}
-  $('limit').value = LIM.name; limPaint(was); recount(); countPieces(); schedule(); scheduleLabels();
+  $('limit').value = LIM.name; $('limnote').className = 'cap'; limPaint(was); recount(); countPieces(); schedule(); scheduleLabels();
   if (LIM.on && !quiet) { const us = []; for (let i = 0; i < NB; i++) if (LIM.u[i]) us.push(i); map.fitBounds(boundsOf(us), { padding: 60, duration: 600 }); msg(`Limited to ${LIM.name}: ${fmt(T.total)} people, ideal ${fmt(T.total / S.n)} for ${S.n} districts. Everything outside is dimmed and cannot be painted.`, 8000); }
   else if (!quiet) msg('Limit removed.', 2500);
+  $('limnote').textContent = LIM.on ? `Limited to ${LIM.name}: ${fmt(T.total)} people counted, ideal ${fmt(T.total / S.n)}.` : '';
 }
 function limPaint(was) { if (!map || !map.getLayer('bg-mask')) return; for (let i = 0; i < NB; i++) { const o = LIM.on && LIM.u[i] === 0, w = !!was && was[i] === 0; if (o !== w || (!was && o)) bgState(i, { out: o }); } }
 // A split precinct counts as part of every district it holds, so thin block-level links are not exact here.
@@ -1007,7 +1012,8 @@ $('trun').onclick = () => findNext('un');
 { let ED = {}; try { ED = JSON.parse(localStorage.getItem('usaredraw.edges') || '{}') || {}; } catch (e) {}
   for (const k of ['side', 'rail', 'drawer', 'strip']) { const el = $('ed-' + k); if (ED[k] && [...el.options].some(o => o.value === ED[k])) el.value = ED[k]; document.documentElement.dataset[k] = el.value;
     el.onchange = () => { ED[k] = el.value; document.documentElement.dataset[k] = el.value; try { localStorage.setItem('usaredraw.edges', JSON.stringify(ED)); } catch (e) {} if (k === 'drawer') $('drawer').style.width = ''; setTimeout(() => { if (map) map.resize(); if (window.winReflow) window.winReflow(); }, 0); }; } }
-$('limit').onchange = () => setLimit($('limit').value); $('limclr').onclick = () => setLimit('');
+$('limgo').onclick = () => setLimit($('limit').value); $('limit').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); setLimit($('limit').value); } });
+$('limit').addEventListener('input', e => { const v = $('limit').value; if ([...$('limlist').options].some(o => o.value === v)) setLimit(v); }); $('limclr').onclick = () => setLimit('');
 $('strayscan').onclick = strayScan;
 $('straybody').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'keepall') { STRAY.items = STRAY.items.filter(it => it.status !== 'fixed'); strayPaint(); drawStray(); schedule(); return; } const r = b.closest('.sr'); if (r) strayAct(+r.dataset.k, b.dataset.a); };
 $('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };
