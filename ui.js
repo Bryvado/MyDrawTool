@@ -1,7 +1,7 @@
 // ui.js: floating panels. Each <section class="win"> gets a title bar; a [data-win] button toggles it.
 // Drag by the title, resize from the corner, pin to keep it open. Position, size, pin and open state are remembered.
 (() => {
-  const KEY = id => 'usaredraw.win.' + id, wins = new Map(); let top = 20;
+  const KEY = id => 'usaredraw.win2.' + id, wins = new Map(); let top = 20;
   const load = id => { try { return JSON.parse(localStorage.getItem(KEY(id)) || 'null'); } catch (e) { return null; } };
   const save = w => { try { localStorage.setItem(KEY(w.el.id), JSON.stringify({ open: !w.el.hidden, pin: w.pin, auto: !!w.auto, x: w.el.offsetLeft, y: w.el.offsetTop, w: w.el.offsetWidth, h: w.sized ? w.el.offsetHeight : 0 })); } catch (e) {} };
   const clamp = w => { const el = w.el, mx = Math.max(0, innerWidth - 60), my = Math.max(0, innerHeight - 40); el.style.left = Math.min(mx, Math.max(0, el.offsetLeft)) + 'px'; el.style.top = Math.min(my, Math.max(0, el.offsetTop)) + 'px'; };
@@ -12,6 +12,8 @@
     const el = w.el; el.hidden = false; el.style.zIndex = ++top;
     if (!w.placed) { w.placed = true; const st = w.state; let x, y;
       if (st && st.x != null && !(st.auto && el.dataset.anchor === 'map')) { x = st.x; y = st.y; } else if (near) { const r = near.getBoundingClientRect(); const mr = document.getElementById('map').getBoundingClientRect(); x = Math.max(mr.left + 8, Math.min(r.left, mr.right - el.offsetWidth - 8)); y = r.bottom + 6; if (r.left < 120) { x = r.right + 6; y = r.top; } } else if (el.dataset.anchor === 'map') { const r = document.getElementById('map').getBoundingClientRect(); x = r.left + 10; y = r.top + 10; w.auto = true; } else { x = +el.dataset.x || 120; y = +el.dataset.y || 60; }
+      // a first placement keeps clear of the tool rail, drawer and district list; it overlaps them only when the panel is bigger than the map
+      if (!(st && st.x != null) || (st.auto && el.dataset.anchor === 'map')) { const mr = document.getElementById('map').getBoundingClientRect(); x = Math.max(mr.left + 8, Math.min(x, mr.right - el.offsetWidth - 8)); y = Math.max(mr.top + 8, Math.min(y, mr.bottom - el.offsetHeight - 8)); }
       el.style.left = x + 'px'; el.style.top = y + 'px'; }
     clamp(w); sync(w); save(w); redraw();
   }
