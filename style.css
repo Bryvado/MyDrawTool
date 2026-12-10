@@ -70,7 +70,8 @@ details[open]>summary{margin-bottom:var(--space-2)}
 table{border-collapse:collapse;width:100%}
 th,td{padding:3px var(--space-3);text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
 td{font-size:13px;line-height:18px;font-weight:500}
-th{position:sticky;top:0;background:var(--surface-sunk);font-weight:500;font-size:12px;color:var(--ink-soft)}
+thead{position:sticky;top:0;z-index:1}
+th{background:var(--surface-sunk);font-weight:500;font-size:12px;color:var(--ink-soft)}
 td:first-child,th:first-child{text-align:left}
 td:last-child,th:last-child{text-align:center}
 tr.cur td{background:var(--selected)}
@@ -161,3 +162,9 @@ td.cty{text-decoration:underline dotted;text-underline-offset:3px}
 .sr{display:flex;gap:var(--space-3);align-items:center;padding:var(--space-2) 0;border-top:1px solid var(--rule);font-size:12.5px}
 .sr .st{flex:1;cursor:pointer} .sr .st:hover{color:var(--blue)} .sr .sb{display:flex;gap:var(--space-2);flex:none} .sr button{font-size:12px;padding:1px var(--space-3)}
 #straybody .heading{display:flex;justify-content:space-between;align-items:center}
+
+/* totals rows above the districts */
+tr.tot td{background:var(--surface-sunk);font-weight:600;border-bottom:1px solid var(--rule)} tr.tot td:first-child{font-family:inherit;font-weight:500;color:var(--ink-soft);font-size:12px}
+#trdr td{border-bottom:2px solid var(--border)} #trun.go{cursor:pointer} #trun.go:hover td{background:var(--hover)}
+tr.tot small{font-size:10px;font-weight:500;color:var(--ink-soft)}
+#side table{table-layout:auto} tr.tot td{padding-left:var(--space-2);padding-right:var(--space-2)}

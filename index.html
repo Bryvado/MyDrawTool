@@ -63,7 +63,9 @@
   <main id="map"><button id="dispbtn" data-win="w-view" title="Colours, shading, borders, background and theme">Display</button><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div></main>
 
   <aside id="side">
-    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th title="Deviation from the district's target. A dotted underline means the target is its county's own figure, not the state ideal.">Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody><tfoot><tr id="emptyrow" hidden><td colspan="6"></td></tr></tfoot></table></div>
+    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th title="Deviation from the district's target. A dotted underline means the target is its county's own figure, not the state ideal.">Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr>
+      <tr class="tot" id="trun" title="Everything not yet in a district. Click to jump to the next unassigned pocket."><td>Unassigned</td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr class="tot" id="trdr"><td>Drawn</td><td></td><td></td><td></td><td></td><td></td></tr></thead><tbody id="tb"></tbody><tfoot><tr id="emptyrow" hidden><td colspan="6"></td></tr></tfoot></table></div>
   </aside>
 
   <footer id="sum"></footer>

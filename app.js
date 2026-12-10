@@ -482,6 +482,14 @@ function render() {
   const ideal = T.total / S.n, tol = (+$('tol').value || 0) / 100;
   if (allDirty) { for (let d = 1; d <= S.n; d++) drawRow(d, ideal, tol); } else { for (const d of dirtyD) if (d) drawRow(d, ideal, tol); }
   allDirty = false; dirtyD.clear();
+  { const un = Math.max(0, T.P[0]), uv = T.D[0] + T.R[0], ru = $('trun').children, rd = $('trdr').children; let n = 0, dp = 0, dt = 0, dD = 0, dR = 0;
+    for (let d = 1; d <= S.n; d++) { if (T.P[d] <= 0.5) continue; n++; dp += T.P[d]; dt += targetOf(d, ideal).t; dD += T.D[d]; dR += T.R[d]; }
+    const net = dp - dt, sg = x => (x >= 0 ? '+' : '−') + fmt(Math.abs(x));
+    ru[1].textContent = fmt(un); ru[2].innerHTML = un > 0.5 ? (un / ideal).toFixed(2) + '<small> seats</small>' : ''; ru[2].title = "How many districts' worth of people are left"; ru[3].textContent = uv > 0.5 ? (100 * T.D[0] / uv).toFixed(1) + '%' : '';
+    $('trun').classList.toggle('go', un > 0.5);
+    rd[0].textContent = `Drawn ${n}`; rd[1].textContent = fmt(dp); rd[2].textContent = n ? sg(net) : ''; 
+    rd[2].title = n ? `The ${n} drawn districts together hold ${fmt(Math.abs(net))} ${net >= 0 ? 'more' : 'fewer'} people than ${n} districts at target (${(100 * net / dt).toFixed(2)}%). The districts still to draw must ${net >= 0 ? 'run under' : 'run over'} by that much in total, about ${S.n - n > 0 ? sg(-net / (S.n - n)) + ' each' : 'n/a'}.` : '';
+    rd[3].textContent = dD + dR > 0.5 ? (100 * dD / (dD + dR)).toFixed(1) + '%' : ''; }
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
   { let first = 0, hid = 0; for (let d = 1; d <= S.n; d++) { const r = rows[d]; if (!r) continue; const empty = T.P[d] <= 0.5; if (empty && !first) first = d; const h = !SHOWEMPTY && empty && d !== S.cur && d !== first; r.tr.hidden = h; if (h) hid++; }
     const er = $('emptyrow'); if (er) { er.hidden = !hid && !SHOWEMPTY; er.firstChild.textContent = SHOWEMPTY ? 'Hide empty districts' : `${hid} more empty ${hid === 1 ? 'district' : 'districts'} · show`; } }
@@ -965,6 +973,7 @@ $('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedul
 try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 for (const k in BORD) { $('bc-' + k).oninput = e => { BORD[k].c = e.target.value; applyBorders(); }; $('bw-' + k).oninput = e => { BORD[k].w = +e.target.value / 100; applyBorders(); }; }
+$('trun').onclick = () => findNext('un');
 $('strayscan').onclick = strayScan;
 $('straybody').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'keepall') { STRAY.items = STRAY.items.filter(it => it.status !== 'fixed'); strayPaint(); drawStray(); schedule(); return; } const r = b.closest('.sr'); if (r) strayAct(+r.dataset.k, b.dataset.a); };
 $('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };
