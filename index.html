@@ -24,7 +24,7 @@
     <button data-win="mon">Monitor</button>
     <button data-win="w-view">Map view</button>
     <button data-win="w-help">Help</button>
-    <button id="theme">Dark mode</button>
+    <button id="theme">Theme</button>
     <button id="sidetog" class="on" title="Show or hide the district list">Districts</button>
   </header>
 
@@ -37,7 +37,7 @@
     </div>
     <label for="unit" class="lab">Level</label>
     <select id="unit"><option value="bg">Precinct</option><option value="county">County</option></select>
-    <label for="brush" class="lab">Brush</label><input id="brush" type="range" min="0" max="60" value="8">
+    <label for="brush" class="lab" title="[ and ] change the size">Brush <span id="brushv"></span></label><input id="brush" type="range" min="0" max="60" value="8">
     <button data-win="w-opt">Options</button>
     <span class="grow"></span>
     <button id="drawtog" title="Details for the selected district">District</button>
@@ -64,7 +64,7 @@
   <main id="map"><svg id="sel"></svg><button id="recon" title="Close the block view and sew the precinct back up along the new district lines">Reconsolidate</button><div id="msg"></div><div id="hover">Loading</div></main>
 
   <aside id="side">
-    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th>Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div id="tblwrap"><table><thead><tr><th>District</th><th>Population</th><th title="Deviation from the district's target. A dotted underline means the target is its county's own figure, not the state ideal.">Dev</th><th>Dem</th><th title="Separate pieces">Pcs</th><th id="lkall" title="Lock or unlock every district" style="cursor:pointer">Lock</th></tr></thead><tbody id="tb"></tbody><tfoot><tr id="emptyrow" hidden><td colspan="6"></td></tr></tfoot></table></div>
   </aside>
 
   <footer id="sum"></footer>
@@ -92,7 +92,7 @@
 </section>
 
 <section class="win" id="w-view" data-title="Map view" data-w="300" hidden>
-  <div class="row"><span class="lab">Districts as</span><button data-view="dist" class="on" title="Each district in its own colour">Colours</button><button data-view="margin" title="Each district shaded by its Dem share">Margin</button></div>
+  <div class="row"><span class="lab">Districts as</span><button data-view="focus" class="on" title="The selected district and its neighbours in colour, the rest veiled so the precinct shading shows">Focus</button><button data-view="dist" title="Every district in its own colour">Colours</button><button data-view="margin" title="Each district shaded by its Dem share">Margin</button></div>
   <div class="grid2">
     <label for="op" class="lab" title="Opacity of the district fill">Districts</label><input id="op" type="range" min="0" max="100" value="70">
     <label for="oplean" class="lab" title="Opacity of the shading of each precinct, drawn under the districts">Precincts</label><input id="oplean" type="range" min="0" max="100" value="100">

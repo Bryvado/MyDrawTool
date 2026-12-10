@@ -7,8 +7,8 @@ import json, os, numpy as np
 BALLOT, PRES = 0.70, 1.15
 YEARS = {2026: ['E26_SEN', 'E26_GOV'], 2024: ['E24_PRES', 'E24_SEN'], 2022: ['E22_GOV'], 2020: ['E20_PRES', 'E20_SEN']}
 # id, label, first year, TIME. The "even" pair use the rate that puts the statewide two-party share at 50%.
-MAKE = [('E22-26_HALF', '2022–26 composite, halved each cycle', 2022, 0.5), ('E20-26_HALF', '2020–26 composite, halved each cycle', 2020, 0.5),
-        ('E22-26_EVEN', '2022–26 composite, decayed to even (57% a cycle)', 2022, 0.570), ('E20-26_EVEN', '2020–26 composite, decayed to even (51% a cycle)', 2020, 0.512)]
+MAKE = [('E22-26_HALF', '2022–26, halved', 2022, 0.5), ('E20-26_HALF', '2020–26, halved', 2020, 0.5),
+        ('E22-26_EVEN', '2022–26, even', 2022, 0.570), ('E20-26_EVEN', '2020–26, even', 2020, 0.512)]
 OLD = {'E22-26_DEC', 'E20-26_DEC'}
 DATA = os.path.join(os.path.dirname(__file__), '..', 'data')
 j = json.load(open(os.path.join(DATA, 'elections.json'))); N = j['n']; ej = j['elections']

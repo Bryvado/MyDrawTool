@@ -10,7 +10,7 @@ const fmt = n => Math.round(n).toLocaleString('en-US');
 const url = f => new URL(CFG.dataBase + f, location.href).href;
 const MAXD = 200, SPLIT = 65535, BLKZ = 12;
 
-const S = { n: 31, cur: 1, tool: 'paint', view: 'dist', basis: null, elec: null, asg: null, ov: new Map(), undo: [], redo: [], stroke: null,
+const S = { n: 31, cur: 1, tool: 'paint', view: 'focus', basis: null, elec: null, asg: null, ov: new Map(), undo: [], redo: [], stroke: null,
   space: false, painting: false, ready: false, lastMs: 0, locked: new Uint8Array(MAXD + 1), strokeErase: false };
 let U, NB, NBLK, COL = {}, BCOL = {}, pop, eD, eR, bpop, bD, bR, bStart, bgeoid, area, bbox, blkBG, PM, edges, adjStart, adjNbr, adjEdge, edgeOn, disp, members, map, worker;
 const T = { P: new Float64Array(MAXD + 1), D: new Float64Array(MAXD + 1), R: new Float64Array(MAXD + 1), total: 0 };
@@ -19,6 +19,14 @@ const dirtyD = new Set(); let allDirty = true, raf = 0;
 
 function color(d) { let h = (d * 137.508) % 360; const near = (x, c) => Math.abs(((x - c + 540) % 360) - 180) < 15; if (near(h, 6) || near(h, 208)) h = (h + 34) % 360;
   const dk = typeof THEME !== 'undefined' && THEME === 'dark', l = (dk ? 62 : 58) + (d % 3 === 0 ? -9 : d % 3 === 1 ? 0 : 8), s = (dk ? 50 : 55) + (d % 2 ? 8 : -4); return `hsl(${h.toFixed(0)},${s}%,${l}%)`; }
+// Focus view: the selected district and the ones touching it keep their colours; every other drawn district gets a
+// pale neutral veil so the precinct shading underneath stays readable.
+let FNB = new Set(), fnbKey = '';
+function focusNeighbours() { const c = S.cur, out = new Set([c]), ne = edges.length / 2, ds = i => S.asg[i] === SPLIT ? S.ov.get(i) : [S.asg[i]];
+  for (let e = 0; e < ne; e++) { const a = edges[2 * e], b = edges[2 * e + 1], sa = S.asg[a], sb = S.asg[b]; if (sa === sb && sa !== SPLIT) continue; const A = ds(a), B = ds(b), ia = A.includes(c), ib = B.includes(c); if (ia) for (const d of B) out.add(d); if (ib) for (const d of A) out.add(d); }
+  for (const [i, v] of S.ov) if (v.includes(c)) for (const d of v) out.add(d);
+  out.delete(0); return out; }
+const focusColor = d => FNB.has(d) ? color(d) : (THEME === 'dark' ? 'rgba(205,212,225,0.26)' : 'rgba(70,78,96,0.24)');
 function matchExpr(empty, fn) { const e = ['match', ['coalesce', ['feature-state', 'd'], 0]]; for (let d = 1; d <= S.n; d++) e.push(d, (fn || color)(d)); e.push(empty); return e; }
 // Partisan scale, shared by the block-group lean view and the district margin view.
 const STOPS = [[0.15, [169, 48, 46]], [0.30, [201, 87, 74]], [0.40, [227, 154, 126]], [0.45, [243, 210, 191]], [0.5, [244, 241, 234]], [0.55, [203, 221, 234]], [0.60, [141, 181, 214]], [0.70, [74, 136, 189]], [0.85, [42, 96, 158]]];
@@ -374,14 +382,15 @@ function applyAll() {
 function applyLean() { for (let i = 0; i < NB; i++) { const v = eD[i] + eR[i]; bgState(i, { sh: v > 0 ? eD[i] / v : -1, nd: area[i] > 0 ? (eD[i] - eR[i]) / area[i] : 0 }); } }
 // In the margin view a district's colour follows its running share, so the colours are refreshed as totals move.
 let marginT = 0;
-function refreshMargin(force) { if (S.view !== 'margin' || !S.ready) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now;
-  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(FAINT, marginColor)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr('rgba(0,0,0,0)', marginColor)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, marginColor)); }
+function refreshMargin(force) { if (S.view === 'dist' || !S.ready || !map.getLayer('bg-fill')) return; const now = performance.now(); if (!force && now - marginT < 300) return; marginT = now; let fn = marginColor;
+  if (S.view === 'focus') { FNB = focusNeighbours(); const key = THEME + [...FNB].sort((a, b) => a - b).join(','); if (key === fnbKey && !force) return; fnbKey = key; fn = focusColor; }
+  map.setPaintProperty('bg-fill', 'fill-color', matchExpr(+$('oplean').value > 0 ? CLEAR : FAINT, fn)); map.setPaintProperty('pc-fill', 'fill-color', matchExpr('rgba(0,0,0,0)', fn)); map.setPaintProperty('focus-fill', 'fill-color', matchExpr(C.empty, fn)); }
 const ON = ['to-number', ['feature-state', 'on'], 0];
 // Three independent layers: precinct shading underneath, district fill over it, borders on top. Each has its own opacity.
 function setView(v) {
-  if (v !== 'margin') v = 'dist';
-  S.view = v; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100, fn = v === 'margin' ? marginColor : color;
+  if (v !== 'margin' && v !== 'dist') v = 'focus';
+  S.view = v; try { localStorage.setItem('usaredraw.view', v); } catch (e) {} document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100; if (v === 'focus') { FNB = focusNeighbours(); fnbKey = ''; } const fn = v === 'margin' ? marginColor : v === 'focus' ? focusColor : color;
   const dens = $('leanmode').value === 'dens', k = 1 / Math.log(801), gam = Math.pow(+$('mult').value || 1, -0.7), ND = ['to-number', ['feature-state', 'nd'], 0];
   map.setPaintProperty('bg-lean', 'fill-color', dens ? ['case', ['>=', ND, 0], '#2a609e', '#a9302e'] : LEAN);
   map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['^', ['min', 1, ['*', k, ['ln', ['+', 1, ['abs', ND]]]]], gam]] : lo);
@@ -414,14 +423,18 @@ function drawRow(d, ideal, tol) {
   const r = rows[d]; if (!r) return; const p = T.P[d], v = T.D[d] + T.R[d], tg = targetOf(d, ideal), dev = p / tg.t - 1, legal = p / ideal - 1, has = p > 0.5;
   r.pop.textContent = fmt(p); r.dev.textContent = has ? (dev >= 0 ? '+' : '') + (100 * dev).toFixed(2) + '%' : '';
   r.dev.title = has && tg.k >= 0 ? `Against ${U.counties[tg.k]} County's figure of ${fmt(tg.t)} a district (${plural(HOUSE.need[tg.k], 'district')}). ${legal >= 0 ? '+' : '−'}${(100 * Math.abs(legal)).toFixed(2)}% of the state ideal.` : '';
-  r.dev.className = has && (Math.abs(legal) > tol || (tg.k >= 0 && Math.abs(dev) > 0.01)) ? 'bad' : ''; r.dem.textContent = v > 0.5 ? (100 * T.D[d] / v).toFixed(1) + '%' : '';
+  r.dev.className = (has && (Math.abs(legal) > tol || (tg.k >= 0 && Math.abs(dev) > 0.01)) ? 'bad' : '') + (has && tg.k >= 0 ? ' cty' : ''); r.dem.textContent = v > 0.5 ? (100 * T.D[d] / v).toFixed(1) + '%' : '';
   r.pcs.textContent = pieces[d] > 1 ? pieces[d] : ''; r.pcs.className = pieces[d] > 1 ? 'bad' : '';
   r.tr.className = d === S.cur ? 'cur' : '';
 }
+let SHOWEMPTY = false;
 function render() {
   const ideal = T.total / S.n, tol = (+$('tol').value || 0) / 100;
   if (allDirty) { for (let d = 1; d <= S.n; d++) drawRow(d, ideal, tol); } else { for (const d of dirtyD) if (d) drawRow(d, ideal, tol); }
   allDirty = false; dirtyD.clear();
+  $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
+  { let first = 0, hid = 0; for (let d = 1; d <= S.n; d++) { const r = rows[d]; if (!r) continue; const empty = T.P[d] <= 0.5; if (empty && !first) first = d; const h = !SHOWEMPTY && empty && d !== S.cur && d !== first; r.tr.hidden = h; if (h) hid++; }
+    const er = $('emptyrow'); if (er) { er.hidden = !hid && !SHOWEMPTY; er.firstChild.textContent = SHOWEMPTY ? 'Hide empty districts' : `${hid} more empty ${hid === 1 ? 'district' : 'districts'} · show`; } }
   let w50 = 0, w55 = 0, mn = Infinity, mx = -Infinity, drawn = 0, split = 0;
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
     const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
@@ -449,10 +462,11 @@ function renderMonitor(ideal, tol) {
   for (const q of ds) { const o = own(q.s); cnt[o < 0.35 ? 0 : o < 0.5 ? 1 : o < floor ? 2 : 3]++;
     g += `<circle data-d="${q.d}" cx="${q.x.toFixed(1)}" cy="${(base - q.l * step).toFixed(1)}" r="${q.d === S.cur ? r + 1.2 : r}" class="dot${q.part ? ' part' : ''}${q.d === S.cur ? ' cur' : ''}"${q.d === S.cur ? ` style="stroke:${color(q.d)}"` : ''}><title>District ${q.d}: ${(100 * q.s).toFixed(1)}%</title></circle>`; }
   const lad = $('ladder'); lad.setAttribute('viewBox', `0 0 ${MW} ${H}`); lad.innerHTML = g;
+  if (!ds.length) $('ladcap').innerHTML = '<span>Each district you draw appears above as a dot at its share. The shaded band is the wasted zone and the solid line is your floor.</span>'; else
   $('ladcap').innerHTML = `<span><b>${cnt[0]}</b> packed</span><span><b>${cnt[1]}</b> wasted, 35 to 50</span><span><b>${cnt[2]}</b> thin</span><span><b>${cnt[3]}</b> at ${Math.round(floor * 100)}+</span>`;
   // swing line
   const K = 8, n = S.n, sx = k => 22 + k * (MW - 44) / K, sy = c => 46 - c / n * 34, held = []; for (let k = 0; k <= K; k++) held.push(ds.filter(q => own(q.s) - k / 100 > 0.5).length); $('swcap').textContent = `Seats held if the state swings ${RP ? 'Democratic' : 'Republican'}, in points`;
-  let s = `<line class="maj" x1="14" x2="${MW - 8}" y1="${sy(Math.floor(n / 2) + 1)}" y2="${sy(Math.floor(n / 2) + 1)}"/><text x="14" y="${sy(Math.floor(n / 2) + 1) + 10}">majority ${Math.floor(n / 2) + 1}</text>`;
+  let s = `<line class="maj" x1="14" x2="${MW - 8}" y1="${sy(Math.floor(n / 2) + 1)}" y2="${sy(Math.floor(n / 2) + 1)}"/><text x="${sx(1)}" y="${sy(Math.floor(n / 2) + 1) - 3}" text-anchor="middle">majority ${Math.floor(n / 2) + 1}</text>`;
   let pth = `M${sx(0)},${sy(held[0])}`; for (let k = 1; k <= K; k++) pth += `H${sx(k)}V${sy(held[k])}`;
   s += `<path class="sw" d="${pth}"/>`;
   for (let k = 0; k <= K; k += 2) s += `<circle class="swp" cx="${sx(k)}" cy="${sy(held[k])}" r="2.6"/><text class="num" x="${sx(k)}" y="${sy(held[k]) - 6}" text-anchor="middle">${held[k]}</text><text x="${sx(k)}" y="58" text-anchor="middle">${k ? '−' + k : 'as drawn'}</text>`;
@@ -491,7 +505,7 @@ function drawDrawer() {
   $('dhouse').textContent = houseDistrict(d); $('dhousew').hidden = !HOUSE.on;
 }
 function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); }
-function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
+function select(d) { const o = S.cur; S.cur = d; dirtyD.add(o); dirtyD.add(d); schedule(); if (S.view === 'focus') refreshMargin(true); if (rows[d]) rows[d].tr.scrollIntoView({ block: 'nearest' }); }
 
 // ---------- painting ----------
 const level = () => $('unit').value;
@@ -782,7 +796,7 @@ function addLayers(base) {
   map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
-  if (base) { try { map.addLayer({ id: 'dlab', type: 'symbol', source: 'dlab', layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 20], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 2 } }); } catch (e) {} }
+  if (base) { try { map.addLayer({ id: 'dlab', type: 'symbol', source: 'dlab', layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 20], 'text-allow-overlap': false, 'text-ignore-placement': false, 'text-padding': 1 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 2 } }); } catch (e) {} }
   scheduleLabels();
 }
 async function restyle() {
@@ -792,7 +806,7 @@ async function restyle() {
   map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
 }
 async function setTheme(th) {
-  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Light mode' : 'Dark mode'; if (S.ready) { buildTable(); schedule(); }
+  THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Theme: dark' : 'Theme: light'; if (S.ready) { buildTable(); schedule(); }
   try { localStorage.setItem('txpainter.theme', th); } catch (e) {}
   await restyle();
 }
@@ -805,6 +819,7 @@ async function start() {
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', async () => {
+    { const at = document.querySelector('.maplibregl-ctrl-attrib'); if (at) { at.classList.remove('maplibregl-compact-show'); at.removeAttribute('open'); } }
     addLayers(base);
     try { const p = await idb('readonly', s => s.get('__autosave')); loadSnapshot(p); } catch (e) {}
     S.ready = true; applyLean(); applyAll(); setView(S.view); listPlans();
@@ -870,7 +885,7 @@ $('hvar').onchange = e => { HOUSE.v = Math.min(0.2, Math.max(0.005, (+e.target.v
 $('hbody').onclick = e => { const r = e.target.closest('[data-k]'); if (r) jumpCounty(+r.dataset.k); };
 drawHousePanel();
 // district drawer
-const setDrawer = open => { $('drawer').hidden = !open; $('drawtog').classList.toggle('on', open); try { localStorage.setItem('usaredraw.drawer', open ? '1' : '0'); } catch (e) {} allDirty = true; schedule(); if (map) setTimeout(() => map.resize(), 0); };
+const setDrawer = open => { $('drawer').hidden = !open; $('drawtog').classList.toggle('on', open); try { localStorage.setItem('usaredraw.drawer', open ? '1' : '0'); } catch (e) {} allDirty = true; schedule(); if (map) setTimeout(() => map.resize(), 0); setTimeout(() => window.winReflow && window.winReflow(), 0); };
 $('drawtog').onclick = () => setDrawer($('drawer').hidden); $('dclose').onclick = () => setDrawer(false);
 $('dprev').onclick = () => select(S.cur > 1 ? S.cur - 1 : S.n); $('dnext').onclick = () => select(S.cur < S.n ? S.cur + 1 : 1);
 $('dlock').onchange = e => { S.locked[S.cur] = e.target.checked ? 1 : 0; const c = document.querySelector(`.lk[data-d="${S.cur}"]`); if (c) c.checked = e.target.checked; autosave(); };
@@ -880,7 +895,10 @@ try { if (localStorage.getItem('usaredraw.side') === '0') { $('side').hidden = t
 try { if (localStorage.getItem('usaredraw.drawer') === '1') { $('drawer').hidden = false; $('drawtog').classList.add('on'); } } catch (e) {}
 if (window.ResizeObserver) new ResizeObserver(() => { if (map) map.resize(); }).observe($('map'));
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
-$('theme').textContent = THEME === 'dark' ? 'Light mode' : 'Dark mode';
+$('theme').textContent = THEME === 'dark' ? 'Theme: dark' : 'Theme: light'; $('theme').title = 'Switch between light and dark';
+const brushLabel = () => { $('brushv').textContent = +$('brush').value ? $('brush').value + ' px' : 'one unit'; }; $('brush').addEventListener('input', brushLabel); brushLabel();
+$('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedule(); };
+try { const sv = localStorage.getItem('usaredraw.view'); if (sv) S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 $('base').value = BASE;
 $('base').onchange = e => { BASE = e.target.value; try { localStorage.setItem('txpainter.base', BASE); } catch (x) {} restyle(); };
@@ -899,8 +917,8 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'Escape') exitFocus();
   else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
-  else if (e.key === '[') $('brush').value = Math.max(0, +$('brush').value - 4);
-  else if (e.key === ']') $('brush').value = Math.min(60, +$('brush').value + 4);
+  else if (e.key === '[') { $('brush').value = Math.max(0, +$('brush').value - 4); brushLabel(); }
+  else if (e.key === ']') { $('brush').value = Math.min(60, +$('brush').value + 4); brushLabel(); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(S.n, S.cur + 1)); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); select(Math.max(1, S.cur - 1)); }
 });
