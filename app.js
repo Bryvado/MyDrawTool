@@ -482,13 +482,13 @@ function render() {
   const ideal = T.total / S.n, tol = (+$('tol').value || 0) / 100;
   if (allDirty) { for (let d = 1; d <= S.n; d++) drawRow(d, ideal, tol); } else { for (const d of dirtyD) if (d) drawRow(d, ideal, tol); }
   allDirty = false; dirtyD.clear();
-  { const un = Math.max(0, T.P[0]), uv = T.D[0] + T.R[0], ru = $('trun').children, rd = $('trdr').children; let n = 0, dp = 0, dt = 0, dD = 0, dR = 0;
-    for (let d = 1; d <= S.n; d++) { if (T.P[d] <= 0.5) continue; n++; dp += T.P[d]; dt += ideal; dD += T.D[d]; dR += T.R[d]; }
-    const net = dp - dt, sg = x => { const m = Math.abs(x); return m < 0.05 ? '0' : (x > 0 ? '+' : '−') + (m < 100 ? m.toFixed(1) : fmt(m)); };
+  { const un = Math.max(0, T.P[0]), uv = T.D[0] + T.R[0], ru = $('trun').children, rd = $('trdr').children; let n = 0, dp = 0, dt = 0, off = 0, dD = 0, dR = 0;
+    for (let d = 1; d <= S.n; d++) { if (T.P[d] <= 0.5) continue; const t = targetOf(d, ideal).t; n++; dp += T.P[d]; dt += t; off += Math.abs(T.P[d] - t); dD += T.D[d]; dR += T.R[d]; }
+    const net = dp - n * ideal, sg = x => { const m = Math.abs(x); return m < 0.5 ? '0' : (x > 0 ? '+' : '−') + fmt(m); }, pc = dt > 0 ? 100 * off / dt : 0;
     ru[1].textContent = fmt(un); ru[2].innerHTML = un > 0.5 ? (un / ideal).toFixed(2) + '<small> seats</small>' : ''; ru[2].title = "How many districts' worth of people are left"; ru[3].textContent = uv > 0.5 ? (100 * T.D[0] / uv).toFixed(1) + '%' : '';
     $('trun').classList.toggle('go', un > 0.5);
-    rd[0].textContent = `Drawn ${n}`; rd[1].textContent = fmt(dp); rd[2].textContent = n ? sg(net) : ''; 
-    rd[2].title = n ? `The ${n} drawn districts together hold ${fmt(Math.abs(net))} ${net >= 0 ? 'more' : 'fewer'} people than ${n} districts at the state ideal (${(100 * net / dt).toFixed(2)}%). The districts still to draw must ${net >= 0 ? 'run under' : 'run over'} by that much in total, about ${S.n - n > 0 ? sg(-net / (S.n - n)) + ' each' : 'n/a'}.` : '';
+    rd[0].textContent = `Drawn ${n}`; rd[1].textContent = fmt(dp); rd[2].textContent = n ? '±' + pc.toFixed(pc < 0.1 ? 3 : 2) + '%' : '';
+    rd[2].title = n ? `Off target by ${fmt(off)} people in all, ${pc.toFixed(2)}% of the ${n} drawn districts' combined targets. Each district is measured against its own target${HOUSE.on ? ', which is its county figure in exact-fit counties' : ''}, and misses over and under both count. Against the state ideal the drawn districts are ${sg(net)} net, so the ${S.n - n} still to draw average ${S.n - n > 0 ? sg(-net / (S.n - n)) : 'n/a'} each.` : '';
     rd[3].textContent = dD + dR > 0.5 ? (100 * dD / (dD + dR)).toFixed(1) + '%' : ''; }
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
   { let first = 0, hid = 0; for (let d = 1; d <= S.n; d++) { const r = rows[d]; if (!r) continue; const empty = T.P[d] <= 0.5; if (empty && !first) first = d; const h = !SHOWEMPTY && empty && d !== S.cur && d !== first; r.tr.hidden = h; if (h) hid++; }
