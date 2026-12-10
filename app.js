@@ -382,9 +382,9 @@ function setView(v) {
   if (v !== 'margin') v = 'dist';
   S.view = v; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (!S.ready) return; const op = +$('op').value / 100, lo = +$('oplean').value / 100, bo = +$('opline').value / 100, fn = v === 'margin' ? marginColor : color;
-  const dens = $('leanmode').value === 'dens', k = (+$('mult').value || 1) / Math.log(801), ND = ['to-number', ['feature-state', 'nd'], 0];
+  const dens = $('leanmode').value === 'dens', k = 1 / Math.log(801), gam = Math.pow(+$('mult').value || 1, -0.7), ND = ['to-number', ['feature-state', 'nd'], 0];
   map.setPaintProperty('bg-lean', 'fill-color', dens ? ['case', ['>=', ND, 0], '#2a609e', '#a9302e'] : LEAN);
-  map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['min', 1, ['*', k, ['ln', ['+', 1, ['abs', ND]]]]]] : lo);
+  map.setPaintProperty('bg-lean', 'fill-opacity', dens ? ['*', lo, ['^', ['min', 1, ['*', k, ['ln', ['+', 1, ['abs', ND]]]]], gam]] : lo);
   const FOC = ['boolean', ['feature-state', 'focus'], false];
   map.setPaintProperty('bg-fill', 'fill-color', matchExpr(lo > 0 ? CLEAR : FAINT, fn));
   map.setPaintProperty('bg-fill', 'fill-opacity', ['case', ['any', FOC, ['boolean', ['feature-state', 'pc'], false]], 0, op]);
