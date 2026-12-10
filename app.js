@@ -471,7 +471,7 @@ function buildTable() {
 }
 function drawRow(d, ideal, tol) {
   const r = rows[d]; if (!r) return; const p = T.P[d], v = T.D[d] + T.R[d], tg = targetOf(d, ideal), dev = p / tg.t - 1, legal = p / ideal - 1, has = p > 0.5;
-  r.pop.textContent = fmt(p); r.dev.textContent = has ? (dev >= 0 ? '+' : '') + (100 * dev).toFixed(2) + '%' : '';
+  r.pop.textContent = fmt(p); { const pc = 100 * dev, m = Math.abs(pc); r.dev.textContent = !has ? '' : m < 0.00005 ? '0%' : (pc > 0 ? '+' : '−') + m.toFixed(m < 0.005 ? 4 : m < 0.1 ? 3 : 2) + '%'; }
   r.dev.title = has && tg.k >= 0 ? `Against ${U.counties[tg.k]} County's figure of ${fmt(tg.t)} a district (${plural(HOUSE.need[tg.k], 'district')}). ${legal >= 0 ? '+' : '−'}${(100 * Math.abs(legal)).toFixed(2)}% of the state ideal.` : '';
   r.dev.className = (has && (Math.abs(legal) > tol || (tg.k >= 0 && Math.abs(dev) > 0.01)) ? 'bad' : '') + (has && tg.k >= 0 ? ' cty' : ''); r.dem.textContent = v > 0.5 ? (100 * T.D[d] / v).toFixed(1) + '%' : '';
   r.pcs.textContent = pieces[d] > 1 ? pieces[d] : ''; r.pcs.className = pieces[d] > 1 ? 'bad' : '';
@@ -483,12 +483,12 @@ function render() {
   if (allDirty) { for (let d = 1; d <= S.n; d++) drawRow(d, ideal, tol); } else { for (const d of dirtyD) if (d) drawRow(d, ideal, tol); }
   allDirty = false; dirtyD.clear();
   { const un = Math.max(0, T.P[0]), uv = T.D[0] + T.R[0], ru = $('trun').children, rd = $('trdr').children; let n = 0, dp = 0, dt = 0, dD = 0, dR = 0;
-    for (let d = 1; d <= S.n; d++) { if (T.P[d] <= 0.5) continue; n++; dp += T.P[d]; dt += targetOf(d, ideal).t; dD += T.D[d]; dR += T.R[d]; }
-    const net = dp - dt, sg = x => (x >= 0 ? '+' : '−') + fmt(Math.abs(x));
+    for (let d = 1; d <= S.n; d++) { if (T.P[d] <= 0.5) continue; n++; dp += T.P[d]; dt += ideal; dD += T.D[d]; dR += T.R[d]; }
+    const net = dp - dt, sg = x => { const m = Math.abs(x); return m < 0.05 ? '0' : (x > 0 ? '+' : '−') + (m < 100 ? m.toFixed(1) : fmt(m)); };
     ru[1].textContent = fmt(un); ru[2].innerHTML = un > 0.5 ? (un / ideal).toFixed(2) + '<small> seats</small>' : ''; ru[2].title = "How many districts' worth of people are left"; ru[3].textContent = uv > 0.5 ? (100 * T.D[0] / uv).toFixed(1) + '%' : '';
     $('trun').classList.toggle('go', un > 0.5);
     rd[0].textContent = `Drawn ${n}`; rd[1].textContent = fmt(dp); rd[2].textContent = n ? sg(net) : ''; 
-    rd[2].title = n ? `The ${n} drawn districts together hold ${fmt(Math.abs(net))} ${net >= 0 ? 'more' : 'fewer'} people than ${n} districts at target (${(100 * net / dt).toFixed(2)}%). The districts still to draw must ${net >= 0 ? 'run under' : 'run over'} by that much in total, about ${S.n - n > 0 ? sg(-net / (S.n - n)) + ' each' : 'n/a'}.` : '';
+    rd[2].title = n ? `The ${n} drawn districts together hold ${fmt(Math.abs(net))} ${net >= 0 ? 'more' : 'fewer'} people than ${n} districts at the state ideal (${(100 * net / dt).toFixed(2)}%). The districts still to draw must ${net >= 0 ? 'run under' : 'run over'} by that much in total, about ${S.n - n > 0 ? sg(-net / (S.n - n)) + ' each' : 'n/a'}.` : '';
     rd[3].textContent = dD + dR > 0.5 ? (100 * dD / (dD + dR)).toFixed(1) + '%' : ''; }
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
   { let first = 0, hid = 0; for (let d = 1; d <= S.n; d++) { const r = rows[d]; if (!r) continue; const empty = T.P[d] <= 0.5; if (empty && !first) first = d; const h = !SHOWEMPTY && empty && d !== S.cur && d !== first; r.tr.hidden = h; if (h) hid++; }
