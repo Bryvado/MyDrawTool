@@ -492,7 +492,7 @@ function render() {
     rd[3].textContent = dD + dR > 0.5 ? (100 * dD / (dD + dR)).toFixed(1) + '%' : ''; }
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
   { let first = 0, hid = 0; for (let d = 1; d <= S.n; d++) { const r = rows[d]; if (!r) continue; const empty = T.P[d] <= 0.5; if (empty && !first) first = d; const h = !SHOWEMPTY && empty && d !== S.cur && d !== first; r.tr.hidden = h; if (h) hid++; }
-    const er = $('emptyrow'); if (er) { er.hidden = !hid && !SHOWEMPTY; er.firstChild.textContent = SHOWEMPTY ? 'Hide empty districts' : `${hid} more empty ${hid === 1 ? 'district' : 'districts'} · show`; } }
+    const er = $('emptyrow'); if (er) { er.hidden = !hid && !SHOWEMPTY; er.firstChild.innerHTML = (first ? `<button data-next="${first}" title="Select the lowest-numbered empty district">Start District ${first}</button> ` : '') + `<span>${SHOWEMPTY ? 'Hide empty districts' : `${hid} more empty · show`}</span>`; } }
   let w50 = 0, w55 = 0, mn = Infinity, mx = -Infinity, drawn = 0, split = 0;
   for (let d = 1; d <= S.n; d++) { const p = T.P[d]; if (p <= 0.5) continue; drawn++; const dev = p / ideal - 1; if (dev < mn) mn = dev; if (dev > mx) mx = dev;
     const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
@@ -969,7 +969,7 @@ if (window.ResizeObserver) new ResizeObserver(() => { if (map) map.resize(); }).
 $('ladder').onclick = e => { const d = e.target.dataset && +e.target.dataset.d; if (d) select(d); };
 $('theme').textContent = THEME === 'dark' ? 'Dark' : 'Light'; $('theme').title = 'Switch between light and dark';
 const brushLabel = () => { $('brushv').textContent = +$('brush').value ? $('brush').value + ' px' : 'one unit'; }; $('brush').addEventListener('input', brushLabel); brushLabel();
-$('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedule(); };
+$('emptyrow').onclick = e => { const nb = e.target.closest('[data-next]'); if (nb) { select(+nb.dataset.next); return; } SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedule(); };
 try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 for (const k in BORD) { $('bc-' + k).oninput = e => { BORD[k].c = e.target.value; applyBorders(); }; $('bw-' + k).oninput = e => { BORD[k].w = +e.target.value / 100; applyBorders(); }; }
