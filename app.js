@@ -137,6 +137,65 @@ function groupsOf(d) {
     out.push(g); }
   return out;
 }
+// Strays: small unassigned pockets and small cut-off pieces of a district. Each is judged on its population and on
+// how it sits: what share of its surroundings is one district, and how its vote share and density compare with that
+// district's precincts beside it. Clear accidents are assigned and outlined until confirmed; anything that could be a
+// deliberate gap is outlined and left alone.
+const STRAY = { items: [], cap: 0 };
+function boundsOf(units) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const i of units) { x0 = Math.min(x0, bbox[4 * i]); y0 = Math.min(y0, bbox[4 * i + 1]); x1 = Math.max(x1, bbox[4 * i + 2]); y1 = Math.max(y1, bbox[4 * i + 3]); } return [[x0, y0], [x1, y1]]; }
+function strayJudge(g) {
+  const d = g.d, G = new Set(g.units), tally = new Map(), add = (k, w) => tally.set(k, (tally.get(k) || 0) + w); let D = 0, R = 0, ar = 0, whole = true;
+  for (const x of g.units) {
+    if (S.asg[x] === SPLIT) { whole = false; const v = S.ov.get(x), st = bStart[x], oth = new Set(); for (let k = 0; k < v.length; k++) { if (v[k] === d) { D += bD[st + k]; R += bR[st + k]; } else oth.add(v[k]); } for (const o of oth) add(o, 2); }
+    else { D += eD[x]; R += eR[x]; ar += area[x]; }
+    for (let k = adjStart[x]; k < adjStart[x + 1]; k++) { const y = adjNbr[k]; if (G.has(y)) continue; if (S.asg[y] === SPLIT) { const u = [...new Set(S.ov.get(y))]; for (const o of u) add(o, 1 / u.length); } else add(S.asg[y], 1); } }
+  let tot = 0, to = 0, tw = 0, second = 0, sw = 0; for (const [k, w] of tally) { if (k === d) continue; tot += w; if (!k || k > S.n) continue; if (w > tw) { second = to; sw = tw; to = k; tw = w; } else if (w > sw) { second = k; sw = w; } }
+  const it = { d, to, units: g.units.slice(), pop: g.pop, why: '', sure: false, status: '' }; if (!to) return null;
+  const share = tw / tot, v = D + R, sh = v > 0 ? D / v : NaN; let nD = 0, nR = 0, nP = 0, nA = 0;
+  for (const x of g.units) for (let k = adjStart[x]; k < adjStart[x + 1]; k++) { const y = adjNbr[k]; if (!G.has(y) && S.asg[y] === to) { nD += eD[y]; nR += eR[y]; nP += pop[y]; nA += area[y]; } }
+  if (nD + nR < 1) { nD = T.D[to]; nR = T.R[to]; nA = 0; } const nsh = nD + nR > 0 ? nD / (nD + nR) : NaN, gap = v >= 20 && !isNaN(nsh) ? 100 * (sh - nsh) : 0;
+  const dens = whole && ar > 0 && nA > 0 && g.pop >= 50 && nP > 0 ? (g.pop / ar) / (nP / nA) : 1;
+  if (S.locked[to] || (d && S.locked[d])) it.why = `District ${S.locked[to] ? to : d} is locked`;
+  else if (share < 0.6) it.why = second ? `sits between Districts ${to} and ${second}` : `only ${Math.round(100 * share)}% of its edge is District ${to}; the rest is unassigned`;
+  else if (Math.abs(gap) > 12) it.why = `${Math.abs(gap).toFixed(0)} points more ${gap > 0 ? 'Democratic' : 'Republican'} than District ${to} beside it`;
+  else if (dens > 5 || dens < 0.2) it.why = `much ${dens > 1 ? 'denser' : 'sparser'} than District ${to} beside it`;
+  else it.sure = true;
+  return it;
+}
+// Move an item's precincts or blocks from one district to another, as one undoable step.
+function strayMove(it, from, to) {
+  S.stroke = [];
+  for (const x of it.units) { if (S.asg[x] === SPLIT) { const v = S.ov.get(x), st = bStart[x], bs = []; for (let k = 0; k < v.length; k++) if (v[k] === from) bs.push(st + k); for (const b of bs) setBlock(b, to); } else if (S.asg[x] === from) setBG(x, to); }
+  const r = S.stroke; S.stroke = null; return r;
+}
+function strayCommit(recs) { if (recs.length) { recs.t = performance.now(); S.undo.push(recs); if (S.undo.length > 300) S.undo.shift(); S.redo = []; } countPieces(); allDirty = true; schedule(); refreshMargin(true); schedulePieces(); autosave(); }
+function strayPaint() { if (!map || !map.getLayer('bg-stray')) return; const want = new Map(); for (const it of STRAY.items) for (const x of it.units) want.set(x, it.status === 'fixed' ? 1 : 2);
+  for (const x of STRAY.lit || []) if (!want.has(x)) bgState(x, { stray: 0 }); for (const [x, k] of want) bgState(x, { stray: k }); STRAY.lit = [...want.keys()]; }
+function strayScan() {
+  const ideal = T.total / S.n, cap = STRAY.cap = Math.max(0, +$('straycap').value || 0), found = [];
+  for (let d = 0; d <= S.n; d++) { const gs = groupsOf(d); if (d) { if (gs.length < 2) continue; gs.sort((p, q) => q.pop - p.pop || q.units.length - p.units.length); gs.shift(); }
+    for (const g of gs) { if (g.pop > cap) continue; const it = strayJudge(g); if (it) found.push(it); } }
+  const all = []; let nf = 0, pf = 0, nl = 0;
+  for (const it of found) { if (it.sure) { const r = strayMove(it, it.d, it.to); if (r.length) { all.push(...r); it.status = 'fixed'; nf++; pf += it.pop; } else continue; } else { it.status = 'left'; nl++; } }
+  STRAY.items = found.filter(it => it.status); strayCommit(all); strayPaint(); drawStray();
+  msg(nf || nl ? `Strays: assigned ${nf} (${fmt(pf)} people)${nl ? `, left ${nl} alone as possibly deliberate` : ''}. Outlined on the map until you confirm them.` : 'No strays found at this size.', 9000);
+}
+function strayAct(k, act) {
+  const it = STRAY.items[k]; if (!it) return;
+  if (act === 'jump') { map.fitBounds(boundsOf(it.units), { padding: 160, maxZoom: 14, duration: 500 }); return; }
+  if (act === 'revert') strayCommit(strayMove(it, it.to, it.d));
+  if (act === 'assign') { strayCommit(strayMove(it, it.d, it.to)); }
+  STRAY.items.splice(k, 1); strayPaint(); drawStray(); schedule();
+}
+function drawStray() {
+  const el = $('straybody'); if (!el) return; const fx = STRAY.items.filter(it => it.status === 'fixed'), lf = STRAY.items.filter(it => it.status === 'left');
+  const what = it => `${it.d ? 'Piece of District ' + it.d : 'Unassigned'} · ${plural(it.units.length, 'precinct')}${it.units.some(x => S.asg[x] === SPLIT) ? ' (blocks)' : ''} · ${fmt(it.pop)} people`;
+  const row = (it, body, btns) => `<div class="sr" data-k="${STRAY.items.indexOf(it)}"><div class="st" data-a="jump" title="Show on the map">${body}</div><div class="sb">${btns}</div></div>`;
+  let h = '';
+  if (fx.length) h += `<div class="heading">Assigned, waiting for you <button data-a="keepall">Keep all</button></div>` + fx.map(it => row(it, `${what(it)} <b>→ District ${it.to}</b>`, `<button data-a="keep">Keep</button><button data-a="revert">Put back</button>`)).join('');
+  if (lf.length) h += `<div class="heading" style="margin-top:8px">Left alone, could be deliberate</div>` + lf.map(it => row(it, `${what(it)}<br><span class="cap">${it.why}</span>`, `<button data-a="assign">Assign to ${it.to}</button><button data-a="keep">Leave</button>`)).join('');
+  el.innerHTML = h || '<div class="cap">Nothing waiting. Scan to look for small unassigned pockets and small cut-off pieces of districts.</div>';
+}
 // Jump through problem spots one click at a time, as DRA does.
 const FIND = { nc: -1, un: -1 }; let findMark = null, findWhat = null;
 // Take the marker away once the spot it points at is fixed: the stray piece rejoined or reassigned, or the pocket filled.
@@ -431,6 +490,7 @@ function render() {
     const v = T.D[d] + T.R[d], sh = v ? (GOALS.party === 'R' ? T.R[d] : T.D[d]) / v : 0; if (sh > 0.5) w50++; if (sh > 0.55) w55++; if (pieces[d] > 1) split++; }
   const un = Math.max(0, T.P[0]);
   $('sum').innerHTML = `<span${HOUSE.on ? ' title="Exact-fit counties use their own figure; the Dev column and the drawer follow it"' : ''}>${HOUSE.on ? 'State ideal' : 'Ideal'} <b>${fmt(ideal)}</b></span><span>Drawn <b>${drawn}</b> of ${S.n}</span><span class="go ${un > 0.5 ? 'warn' : 'ok'}" data-find="un" title="Jump to the next unassigned pocket, smallest first">Unassigned <b>${fmt(un)}</b></span><span class="go ${split ? 'warn' : 'ok'}" data-find="nc" title="Jump to the next piece of a district cut off from its main body">Not contiguous <b>${split}</b></span><span>Spread <b>${drawn ? (100 * (mx - mn)).toFixed(2) + '%' : 'n/a'}</b></span><span>Above 50% <b>${w50}</b></span><span>Above 55% <b>${w55}</b></span><span>Split precincts <b>${S.ov.size}</b></span>` + (HOUSE.on && HOUSE.st ? `<span class="go ${HOUSE.V ? 'warn' : 'ok'}" data-find="cr" title="Jump to the next county that breaks the Texas House county rule">County rule <b>${HOUSE.V}</b></span>` : '');
+  { const np = STRAY.items.length; if (np) $('sum').insertAdjacentHTML('beforeend', `<span class="go warn" data-find="st" title="Open the Strays panel">Strays to confirm <b>${np}</b></span>`); }
   goalCompute(); renderMonitor(ideal, tol);
 }
 // ---------- plan monitor (top-left of the map) ----------
@@ -785,6 +845,7 @@ function addLayers(base) {
   map.addLayer({ id: 'cty-line', type: 'line', source: 'tx', 'source-layer': 'cty', layout: { visibility: $('ctyb').checked ? 'visible' : 'none' }, paint: { 'line-color': C.cty, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 10, 1.6] } }, before);
   map.addLayer({ id: 'edge-on', type: 'line', source: 'tx', 'source-layer': 'edge', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 1, 1, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
   map.addLayer({ id: 'pc-line', type: 'line', source: 'pclines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 9, 1.8, 13, 3] } }, before);
+  map.addLayer({ id: 'bg-stray', type: 'line', source: 'tx', 'source-layer': 'bg', paint: { 'line-color': ['match', ['to-number', ['feature-state', 'stray'], 0], 1, '#e0a100', '#12a594'], 'line-width': 3, 'line-opacity': ['case', ['>', ['to-number', ['feature-state', 'stray'], 0], 0], 1, 0] } }, before);
   map.addLayer({ id: 'edge-split', type: 'line', source: 'tx', 'source-layer': 'edge', paint: { 'line-color': C.line, 'line-opacity': ['match', ON, 2, 0.55, 0], 'line-width': 1, 'line-dasharray': [2, 2] } }, before);
   if (base) { try { map.addLayer({ id: 'cty-lab', type: 'symbol', source: 'tx', 'source-layer': 'ctyp', minzoom: 6.5, maxzoom: 11, layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }); } catch (e) {} }
   if (base) { try { map.addLayer({ id: 'dlab', type: 'symbol', source: 'dlab', layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 20], 'text-allow-overlap': false, 'text-ignore-placement': false, 'text-padding': 1 }, paint: { 'text-color': C.lab, 'text-halo-color': C.halo, 'text-halo-width': 2 } }); } catch (e) {} }
@@ -806,7 +867,7 @@ async function restyle() {
   if (!S.ready) return; const { style, base } = await loadStyle();
   FOCUS.clear(); focusBlocks.clear(); PCU.clear(); LINES.clear(); placeRecon(); msg('');
   S.ready = false; map.setStyle(style, { diff: false });
-  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); });
+  map.once('style.load', () => { addLayers(base); S.ready = true; applyLean(); applyAll(); setView(S.view); STRAY.lit = []; strayPaint(); });
 }
 async function setTheme(th) {
   THEME = th; C = PAL[th]; FAINT = C.faint; document.documentElement.dataset.theme = th; $('theme').textContent = th === 'dark' ? 'Dark' : 'Light'; if (S.ready) { buildTable(); schedule(); }
@@ -880,7 +941,7 @@ $('undo').onclick = undo; $('redo').onclick = redo;
 $('recon').onclick = () => exitFocus();
 try { const f = localStorage.getItem('txpainter.floor'); if (f) $('floor').value = f; } catch (e) {}
 $('floor').oninput = () => { try { localStorage.setItem('txpainter.floor', $('floor').value); } catch (e) {} allDirty = true; schedule(); };
-$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
+$('sum').onclick = e => { const g = e.target.closest('[data-find]'); if (!g) return; if (g.dataset.find === 'st') { if ($('w-stray').hidden) $('straybtn').click(); } else if (g.dataset.find === 'cr') nextViolation(); else findNext(g.dataset.find); };
 for (const id of ['gparty', 'gfloor', 'greach', 'grfloor', 'gslack', 'gseats']) $(id).onchange = goalSet;
 $('gbody').onclick = e => { const r = e.target.closest('[data-w]'); if (r) { $('gseats').value = r.dataset.w; goalSet(); } };
 $('house').onchange = e => setHouse(e.target.checked);
@@ -904,6 +965,8 @@ $('emptyrow').onclick = () => { SHOWEMPTY = !SHOWEMPTY; allDirty = true; schedul
 try { const sv = localStorage.getItem('usaredraw.view'); if (sv === 'margin') S.view = sv; } catch (e) {}
 $('theme').onclick = () => setTheme(THEME === 'dark' ? 'light' : 'dark');
 for (const k in BORD) { $('bc-' + k).oninput = e => { BORD[k].c = e.target.value; applyBorders(); }; $('bw-' + k).oninput = e => { BORD[k].w = +e.target.value / 100; applyBorders(); }; }
+$('strayscan').onclick = strayScan;
+$('straybody').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'keepall') { STRAY.items = STRAY.items.filter(it => it.status !== 'fixed'); strayPaint(); drawStray(); schedule(); return; } const r = b.closest('.sr'); if (r) strayAct(+r.dataset.k, b.dataset.a); };
 $('breset').onclick = () => { for (const k in BORD) { BORD[k].c = null; BORD[k].w = 1; } applyBorders(); };
 $('dispbtn').addEventListener('mousedown', e => e.stopPropagation());
 $('base').value = BASE;

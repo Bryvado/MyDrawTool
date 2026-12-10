@@ -37,6 +37,7 @@
     <select id="unit"><option value="bg">Precinct</option><option value="county">County</option></select>
     <label for="brush" class="lab" title="[ and ] change the size">Brush <span id="brushv"></span></label><input id="brush" type="range" min="0" max="60" value="0" autocomplete="off">
     <button data-win="w-opt">Options</button>
+    <button data-win="w-stray" id="straybtn" title="Find and fix small unassigned pockets and cut-off pieces">Strays</button>
     <span class="grow"></span>
     <button id="drawtog" title="Details for the selected district">District</button>
   </nav>
@@ -123,6 +124,12 @@
     <label for="base" class="lab">Background</label><select id="base"><option value="plain">Plain</option><option value="streets">OSM streets</option></select>
     <span class="lab">Theme</span><button id="theme" title="Switch between light and dark">Theme</button>
   </div>
+</section>
+
+<section class="win" id="w-stray" data-title="Strays" data-w="380" hidden>
+  <div class="row"><label for="straycap" class="lab" title="Only pockets and pieces with this many people or fewer are considered">Up to</label><input id="straycap" type="number" min="0" step="50" value="500" style="width:90px"><span class="lab">people</span><button id="strayscan" class="primary">Scan and fix</button></div>
+  <div class="cap">Assigns a small pocket or cut-off piece only when most of its edge is one district and its vote share and density match that district beside it. Anything between two districts, or that votes very differently from its surroundings, is outlined in teal and left for you.</div>
+  <div id="straybody"></div>
 </section>
 
 <section class="win" id="w-goals" data-title="Goals" data-w="430" hidden>

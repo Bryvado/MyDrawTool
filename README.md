@@ -61,6 +61,15 @@ keeps highways prominent, fades other main roads and drops local streets; it sit
 Precincts or Districts slider to see more of it. The Dark mode button switches the interface and the plain
 background. Opacities, background and theme are remembered.
 
+## Strays
+
+The Strays button in the tool rail looks for small unassigned pockets and small cut-off pieces of districts, up to a
+population you set (500 by default). A stray is assigned to the district around it only when at least 60% of its edge
+is that one district, its vote share is within 12 points of that district's precincts beside it, and its density is
+within five times theirs. Those are outlined in ochre and listed until you press Keep or Put back. Anything else, such
+as a strip between two districts or a pocket that votes very differently from its surroundings, is outlined in teal
+and left alone, with the reason and an Assign button. One scan is one undo step.
+
 ## Goals
 
 The Goals panel turns a few targets into three tiers for either party: how many packs to draw and how lopsided they
